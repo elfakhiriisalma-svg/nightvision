@@ -1,0 +1,29 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        WITH_ML: ${WITH_ML:-false}
+    environment:
+      NV_CORS_ORIGINS: '["http://localhost:8080"]'
+      NV_DEVICE: ${NV_DEVICE:-cpu}
+      NV_DETECTION_ENABLED: ${NV_DETECTION_ENABLED:-true}
+      NV_LOG_LEVEL: ${NV_LOG_LEVEL:-INFO}
+    volumes:
+      - nv_data:/srv/data
+      - ./weights:/srv/weights:ro
+      - ./results:/srv/results:ro
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  nv_data:

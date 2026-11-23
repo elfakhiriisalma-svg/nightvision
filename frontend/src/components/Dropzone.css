@@ -1,0 +1,34 @@
+.dropzone {
+  display: grid;
+  place-items: center;
+  min-height: 9rem;
+  padding: var(--space-3);
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  cursor: pointer;
+  transition: border-color 120ms, background-color 120ms;
+}
+.dropzone:hover,
+.dropzone.is-dragging {
+  border-color: var(--amber-strong);
+  background: var(--warn-bg);
+}
+.dropzone:focus-within {
+  outline: 3px solid var(--signal);
+  outline-offset: 2px;
+}
+.dropzone.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.dropzone__prompt {
+  color: var(--ink-soft);
+  text-align: center;
+  font-size: var(--text-sm);
+}
+.dropzone__preview {
+  max-height: 11rem;
+  border-radius: var(--radius-md);
+  object-fit: contain;
+}

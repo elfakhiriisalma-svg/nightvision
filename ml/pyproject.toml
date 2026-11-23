@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nightvision-ml"
+version = "0.1.0"
+description = "Retinex-guided conditional diffusion for low-light enhancement, plus shared classical baselines."
+requires-python = ">=3.10"
+# Core install is deliberately light (no torch): the backend imports the classical
+# baselines and the illumination estimator from here, so both stay in sync.
+dependencies = [
+  "numpy>=1.24",
+  "opencv-python-headless>=4.8",
+  "Pillow>=10",
+  "scikit-image>=0.21",
+]
+
+[project.optional-dependencies]
+# Needed by the diffusion model, training and inference.
+torch = ["torch>=2.1", "tqdm>=4.65"]
+# Needed for the detection benchmark on ExDark and for LPIPS.
+eval = [
+  "torch>=2.1",
+  "torchvision>=0.16",
+  "torchmetrics>=1.2",
+  "pycocotools>=2.0.7",
+  "lpips>=0.1.4",
+  "tqdm>=4.65",
+]
+dev = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+include = ["nightvision_ml*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

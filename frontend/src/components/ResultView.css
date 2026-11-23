@@ -1,0 +1,31 @@
+.result {
+  display: grid;
+  gap: var(--space-4);
+}
+.result__section {
+  display: grid;
+  gap: var(--space-3);
+}
+.result__wait {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.result__wait p {
+  color: var(--ink-soft);
+}
+.result__error {
+  margin: var(--space-3) 0;
+}
+.result__details {
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+}
+.result__details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.result__details p {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,180 @@
+/* Shared UI primitives: buttons, panels, badges, notices, tables, form fields. Class prefix: nv- */
+
+.nv-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.5rem;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+.nv-button:hover:not(:disabled) {
+  background: var(--paper);
+  border-color: var(--ink-faint);
+}
+.nv-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.nv-button.nv-button--primary {
+  background: var(--amber);
+  border-color: var(--amber-strong);
+  color: var(--ink);
+}
+.nv-button.nv-button--primary:hover:not(:disabled) {
+  background: #f5b04f;
+}
+.nv-button.nv-button--danger {
+  color: var(--danger);
+  border-color: #e3b5ac;
+}
+.nv-button.nv-button--danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+.nv-button.nv-button--small {
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.nv-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+}
+
+.nv-badge {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 650;
+  background: var(--paper);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+}
+.nv-badge--done {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: #b9e0cb;
+}
+.nv-badge--failed {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: #efc4bb;
+}
+.nv-badge--pending,
+.nv-badge--running {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: #f0d9a6;
+}
+
+.nv-notice {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.nv-notice--error {
+  background: var(--danger-bg);
+  border-color: #efc4bb;
+  color: var(--danger);
+}
+.nv-notice--info {
+  background: var(--warn-bg);
+  border-color: #f0d9a6;
+  color: var(--warn);
+}
+
+.nv-field {
+  display: grid;
+  gap: var(--space-1);
+}
+.nv-field__label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.nv-field__hint {
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+}
+.nv-input,
+.nv-select {
+  min-height: 2.5rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  width: 100%;
+}
+
+.nv-table-wrap {
+  overflow-x: auto;
+}
+.nv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.nv-table th,
+.nv-table td {
+  padding: var(--space-3) var(--space-3);
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.nv-table th {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.nv-table td.nv-num,
+.nv-table th.nv-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.nv-spinner {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: nv-spin 800ms linear infinite;
+}
+@keyframes nv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.nv-empty {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-6) 0;
+}
+.nv-empty p {
+  color: var(--ink-soft);
+}
+
+.nv-page {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+}
+.nv-page__header {
+  display: grid;
+  gap: var(--space-1);
+}
+.nv-page__header p {
+  color: var(--ink-soft);
+}

@@ -1,0 +1,158 @@
+"""Benchmark all enhancement methods and write ``benchmark.json`` (read by the backend).
+
+Reference-based metrics (PSNR/SSIM/LPIPS) are computed on the LOL test partition frozen
+in ``splits.json``. Detection metrics (mAP/recall) are computed on a stratified ExDark
+subset with a frozen COCO detector, on the original and on each enhanced version.
+
+Example:
+    python -m nightvision_ml.evaluate --data-root data/lol_v2 --splits splits.json \
+        --ckpt A=runs/A/weights.pt --ckpt B=runs/B/weights.pt --ckpt C=runs/C/weights.pt \
+        --exdark-images data/exdark/images --exdark-annotations data/exdark/annotations \
+        --out results/benchmark.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+
+from nightvision_ml.classical import clahe, gamma_correction
+from nightvision_ml.data.dataset import read_rgb
+from nightvision_ml.data.splits import load_splits, pairs_of
+from nightvision_ml.metrics import LpipsMetric, psnr, ssim
+
+LOGGER = logging.getLogger("nightvision.evaluate")
+Enhancer = Callable[[np.ndarray], np.ndarray]
+
+
+def build_methods(checkpoints: dict[str, Path], steps: int, device: str) -> dict[str, tuple[str, str, Enhancer]]:
+    """name -> (label, family, function). The raw input is included as the lower bound."""
+    methods: dict[str, tuple[str, str, Enhancer]] = {
+        "input": ("Low-light input", "reference", lambda img: img),
+        "gamma": ("Gamma (auto)", "classical", lambda img: gamma_correction(img)[0]),
+        "clahe": ("CLAHE", "classical", clahe),
+    }
+    if checkpoints:
+        from nightvision_ml.inference import enhance_image, load_checkpoint  # noqa: PLC0415
+
+        labels = {"A": "Diffusion A (conditional)", "B": "Diffusion B (+ illumination)", "C": "Diffusion C (+ edge loss)"}
+        for variant, path in sorted(checkpoints.items()):
+            model = load_checkpoint(path, device)
+            if model.config.variant != variant:
+                raise ValueError(f"checkpoint {path} is variant {model.config.variant}, expected {variant}")
+            methods[f"diffusion_{variant.lower()}"] = (
+                labels[variant], "diffusion",
+                lambda img, m=model: enhance_image(m, img, steps=steps),
+            )
+    return methods
+
+
+def evaluate_reference_metrics(
+    methods: dict[str, tuple[str, str, Enhancer]], pairs: list, data_root: Path, use_lpips: bool, device: str,
+) -> dict[str, dict]:
+    lpips_metric = LpipsMetric(device) if use_lpips else None
+    results: dict[str, dict] = {}
+    for name, (_, _, fn) in methods.items():
+        p, s, lp, times = [], [], [], []
+        for pair in pairs:
+            dark, ref = read_rgb(data_root / pair.low), read_rgb(data_root / pair.normal)
+            start = time.perf_counter()
+            out = fn(dark)
+            times.append((time.perf_counter() - start) * 1000)
+            p.append(psnr(out, ref))
+            s.append(ssim(out, ref))
+            if lpips_metric:
+                lp.append(lpips_metric(out, ref))
+        results[name] = {
+            "psnr": float(np.mean(p)), "ssim": float(np.mean(s)),
+            "lpips": float(np.mean(lp)) if lp else None,
+            "inference_ms": float(np.mean(times)), "n_images": len(pairs),
+        }
+        LOGGER.info("%s: PSNR %.2f SSIM %.3f", name, results[name]["psnr"], results[name]["ssim"])
+    return results
+
+
+def evaluate_exdark(
+    methods: dict[str, tuple[str, str, Enhancer]], images_root: Path, annotations_root: Path, total: int, device: str, seed: int,
+) -> dict[str, dict]:
+    from nightvision_ml.detection import CocoDetector  # noqa: PLC0415
+    from nightvision_ml.exdark import evaluate_detection, list_images_by_class, parse_annotation, stratified_subset  # noqa: PLC0415
+
+    paths = stratified_subset(list_images_by_class(images_root), total, seed)
+    originals, truths = [], []
+    for path in paths:
+        # Assumption: annotations/<Class>/<image file name>.txt - verify on your copy.
+        ann = annotations_root / path.parent.name / f"{path.name}.txt"
+        if not ann.exists():
+            raise FileNotFoundError(f"annotation not found for {path.name}: expected {ann}")
+        originals.append(read_rgb(path))
+        truths.append(parse_annotation(ann.read_text(encoding="utf-8")))
+
+    detector = CocoDetector(device=device)
+    out: dict[str, dict] = {}
+    for name, (_, _, fn) in methods.items():
+        enhanced = [fn(img) for img in originals]
+        out[name] = evaluate_detection(detector, enhanced, truths) | {"detection_images": len(paths)}
+        LOGGER.info("%s detection: %s", name, out[name])
+    return out
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--data-root", type=Path, required=True)
+    p.add_argument("--splits", type=Path, required=True)
+    p.add_argument("--ckpt", action="append", default=[], metavar="VARIANT=PATH", help="e.g. B=runs/B/weights.pt (repeatable)")
+    p.add_argument("--steps", type=int, default=25, help="DDIM steps")
+    p.add_argument("--lpips", action="store_true")
+    p.add_argument("--max-images", type=int, default=None, help="limit the LOL test images (debug)")
+    p.add_argument("--exdark-images", type=Path)
+    p.add_argument("--exdark-annotations", type=Path)
+    p.add_argument("--exdark-total", type=int, default=1000)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--out", type=Path, required=True)
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    checkpoints: dict[str, Path] = {}
+    for item in args.ckpt:
+        variant, _, path = item.partition("=")
+        if variant not in ("A", "B", "C") or not path:
+            p.error(f"--ckpt expects VARIANT=PATH with VARIANT in A,B,C (got {item!r})")
+        checkpoints[variant] = Path(path)
+    if bool(args.exdark_images) != bool(args.exdark_annotations):
+        p.error("--exdark-images and --exdark-annotations must be given together")
+
+    methods = build_methods(checkpoints, args.steps, args.device)
+    splits = load_splits(args.splits)
+    test_pairs = pairs_of(splits, "test")[: args.max_images]
+    reference = evaluate_reference_metrics(methods, test_pairs, args.data_root, args.lpips, args.device)
+    detection = evaluate_exdark(methods, args.exdark_images, args.exdark_annotations, args.exdark_total, args.device, args.seed) if args.exdark_images else {}
+
+    entries = []
+    for name, (label, family, _) in methods.items():
+        entry = {"method": name, "label": label, "family": family, **reference[name]}
+        entry.update({"map": None, "map_50": None, "recall": None, "detection_images": None})
+        entry.update(detection.get(name, {}))
+        entries.append(entry)
+    report = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "lol_test_images": len(test_pairs),
+        "ddim_steps": args.steps,
+        "notes": "Single training seed per variant; see docs/DATA_CARD.md for limitations.",
+        "entries": entries,
+    }
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    LOGGER.info("wrote %s", args.out)
+
+
+if __name__ == "__main__":
+    main()

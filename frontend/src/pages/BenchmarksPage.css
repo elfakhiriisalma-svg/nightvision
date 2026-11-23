@@ -1,0 +1,25 @@
+.bench__section {
+  display: grid;
+  gap: var(--space-4);
+}
+.bench__charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-6) var(--space-5);
+}
+.bench__best {
+  font-weight: 700;
+  background: var(--warn-bg);
+}
+.bench__code {
+  margin: 0;
+  padding: var(--space-4);
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--night);
+  color: var(--night-text);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}

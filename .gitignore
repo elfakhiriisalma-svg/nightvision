@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Runtime data and secrets
+.env
+backend/.env
+backend/data/
+data/
+runs/
+
+# Model weights and benchmark output are produced by training (not committed by default)
+weights/*.pt
+results/benchmark.json
+*.pt
+
+# Datasets (licences forbid redistribution)
+datasets/

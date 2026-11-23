@@ -1,0 +1,12 @@
+# Backend runtime dependencies.
+# The shared package is installed separately from the repo:   pip install -e ../ml
+# For diffusion variants and detection (needs torch):          pip install -e "../ml[eval]"
+fastapi>=0.110
+uvicorn[standard]>=0.29
+sqlalchemy>=2.0
+pydantic>=2.6
+pydantic-settings>=2.2
+python-multipart>=0.0.9
+Pillow>=10
+numpy>=1.24
+opencv-python-headless>=4.8
