@@ -14,7 +14,7 @@ frontend/dist/
 .env
 backend/.env
 backend/data/
-data/
+/data/
 runs/
 
 # Model weights and benchmark output are produced by training (not committed by default)
