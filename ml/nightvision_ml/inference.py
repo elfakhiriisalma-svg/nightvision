@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from nightvision_ml.classical import gamma_correction
 from nightvision_ml.data.dataset import illumination_to_tensor, to_tensor
 from nightvision_ml.illumination import estimate_illumination
 from nightvision_ml.models.diffusion import ConditionalDDPM, ModelConfig
@@ -60,8 +61,16 @@ def enhance_image(
     batch_size: int = 8,
     eta: float = 0.0,
     seed: int | None = 0,
+    guide_strength: float | None = None,
 ) -> np.ndarray:
-    """Enhance a uint8 RGB image of any size; returns uint8 RGB of the same size."""
+    """Enhance a uint8 RGB image of any size; returns uint8 RGB of the same size.
+
+    ``guide_strength=None`` (default): pure conditional sampling from noise.
+    ``guide_strength=s`` in (0, 1]: guided sampling. The sampler starts from the automatic
+    gamma-corrected image (noised to timestep s*(T-1)) instead of pure noise, which fixes the
+    per-tile colour casts of pure sampling. The result then partly inherits gamma's global
+    colour and brightness: report it as "gamma-guided diffusion".
+    """
     if image_rgb.dtype != np.uint8 or image_rgb.ndim != 3 or image_rgb.shape[2] != 3:
         raise ValueError("expected a uint8 HxWx3 RGB image")
     if tile % model.downsample_factor != 0:
@@ -78,6 +87,7 @@ def enhance_image(
     dark = to_tensor(padded).to(device)
     illum = illumination_to_tensor(estimate_illumination(padded, model.config.illumination_sigma)).to(device)
     condition_full = model.build_condition(dark[None], illum[None] if model.config.uses_illumination else None)[0]
+    init_full = to_tensor(gamma_correction(padded)[0]).to(device) if guide_strength is not None else None
 
     stride = max(1, tile - overlap)
     positions = [(y, x) for y in _tile_starts(h, tile, stride) for x in _tile_starts(w, tile, stride)]
@@ -92,7 +102,10 @@ def enhance_image(
     for start in range(0, len(positions), batch_size):
         chunk = positions[start : start + batch_size]
         condition = torch.stack([condition_full[:, y : y + tile, x : x + tile] for y, x in chunk])
-        out = model.ddim_sample(condition, steps=steps, eta=eta, generator=generator)
+        init = torch.stack([init_full[:, y : y + tile, x : x + tile] for y, x in chunk]) if init_full is not None else None
+        out = model.ddim_sample(
+            condition, steps=steps, eta=eta, generator=generator, init=init, strength=guide_strength or 1.0
+        )
         out = ((out.cpu().permute(0, 2, 3, 1).numpy() + 1.0) * 127.5).astype(np.float32)
         for (y, x), tile_img in zip(chunk, out):
             accumulator[y : y + tile, x : x + tile] += tile_img * window[..., None]

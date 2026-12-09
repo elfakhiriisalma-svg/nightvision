@@ -173,15 +173,34 @@ class ConditionalDDPM(nn.Module):
         steps: int = 50,
         eta: float = 0.0,
         generator: torch.Generator | None = None,
+        init: torch.Tensor | None = None,
+        strength: float = 1.0,
     ) -> torch.Tensor:
-        """DDIM sampling. ``eta=0`` is deterministic given the initial noise."""
+        """DDIM sampling. ``eta=0`` is deterministic given the initial noise.
+
+        Optional guided start (SDEdit-style): when ``init`` (a 3-channel image in [-1, 1], same
+        shape as the output) is given, sampling starts from ``init`` noised to the timestep
+        ``round(strength * (T - 1))`` instead of from pure noise. ``strength=1`` is close to
+        pure noise; smaller values stay closer to ``init``.
+        """
         if steps < 1 or steps > self.config.timesteps:
             raise ValueError(f"steps must be in [1, {self.config.timesteps}]")
+        if not 0.0 < strength <= 1.0:
+            raise ValueError("strength must be in (0, 1]")
         b, _, h, w = condition.shape
         device = condition.device
-        x = torch.randn((b, 3, h, w), device=device, generator=generator, dtype=condition.dtype)
+        noise0 = torch.randn((b, 3, h, w), device=device, generator=generator, dtype=condition.dtype)
+        start = self.config.timesteps - 1
+        if init is None:
+            x = noise0
+        else:
+            if init.shape != noise0.shape:
+                raise ValueError(f"init must have shape {tuple(noise0.shape)}, got {tuple(init.shape)}")
+            start = int(round(strength * (self.config.timesteps - 1)))
+            a_start = self.alphas_cumprod[start]
+            x = a_start.sqrt() * init.to(condition.dtype) + (1 - a_start).sqrt() * noise0
 
-        timesteps = torch.linspace(self.config.timesteps - 1, 0, steps, device=device).round().long()
+        timesteps = torch.linspace(start, 0, steps, device=device).round().long()
         timesteps = torch.unique_consecutive(timesteps)
         for i, step in enumerate(timesteps):
             t = step.expand(b)

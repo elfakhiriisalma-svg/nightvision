@@ -32,7 +32,9 @@ LOGGER = logging.getLogger("nightvision.evaluate")
 Enhancer = Callable[[np.ndarray], np.ndarray]
 
 
-def build_methods(checkpoints: dict[str, Path], steps: int, device: str) -> dict[str, tuple[str, str, Enhancer]]:
+def build_methods(
+    checkpoints: dict[str, Path], steps: int, device: str, guide_strength: float | None = None
+) -> dict[str, tuple[str, str, Enhancer]]:
     """name -> (label, family, function). The raw input is included as the lower bound."""
     methods: dict[str, tuple[str, str, Enhancer]] = {
         "input": ("Low-light input", "reference", lambda img: img),
@@ -51,6 +53,11 @@ def build_methods(checkpoints: dict[str, Path], steps: int, device: str) -> dict
                 labels[variant], "diffusion",
                 lambda img, m=model: enhance_image(m, img, steps=steps),
             )
+            if guide_strength is not None:
+                methods[f"diffusion_{variant.lower()}_guided"] = (
+                    f"{labels[variant]}, gamma-guided (s={guide_strength:g})", "diffusion",
+                    lambda img, m=model: enhance_image(m, img, steps=steps, guide_strength=guide_strength),
+                )
     return methods
 
 
@@ -110,6 +117,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--splits", type=Path, required=True)
     p.add_argument("--ckpt", action="append", default=[], metavar="VARIANT=PATH", help="e.g. B=runs/B/weights.pt (repeatable)")
     p.add_argument("--steps", type=int, default=25, help="DDIM steps")
+    p.add_argument("--guide-strength", type=float, default=None,
+                   help="also evaluate gamma-guided sampling for each checkpoint (value in (0, 1]; choose it on the VALIDATION split)")
+    p.add_argument("--split", choices=["val", "test"], default="test", help="which partition to evaluate (default: test)")
     p.add_argument("--lpips", action="store_true")
     p.add_argument("--max-images", type=int, default=None, help="limit the LOL test images (debug)")
     p.add_argument("--exdark-images", type=Path)
@@ -130,9 +140,9 @@ def main(argv: list[str] | None = None) -> None:
     if bool(args.exdark_images) != bool(args.exdark_annotations):
         p.error("--exdark-images and --exdark-annotations must be given together")
 
-    methods = build_methods(checkpoints, args.steps, args.device)
+    methods = build_methods(checkpoints, args.steps, args.device, args.guide_strength)
     splits = load_splits(args.splits)
-    test_pairs = pairs_of(splits, "test")[: args.max_images]
+    test_pairs = pairs_of(splits, args.split)[: args.max_images]
     reference = evaluate_reference_metrics(methods, test_pairs, args.data_root, args.lpips, args.device)
     detection = evaluate_exdark(methods, args.exdark_images, args.exdark_annotations, args.exdark_total, args.device, args.seed) if args.exdark_images else {}
 
@@ -146,6 +156,8 @@ def main(argv: list[str] | None = None) -> None:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "lol_test_images": len(test_pairs),
         "ddim_steps": args.steps,
+        "split": args.split,
+        "guide_strength": args.guide_strength,
         "notes": "Single training seed per variant; see docs/DATA_CARD.md for limitations.",
         "entries": entries,
     }

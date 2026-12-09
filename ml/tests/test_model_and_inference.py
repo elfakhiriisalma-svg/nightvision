@@ -145,3 +145,36 @@ def test_inference_argument_validation(tmp_path):
     torch.save({"foo": 1}, bad)
     with pytest.raises(ValueError, match="not a NightVision checkpoint"):
         load_checkpoint(bad)
+
+
+def test_guided_sampling_starts_from_init_and_validates_arguments():
+    model = tiny("B").eval()
+    cond = torch.randn(2, 4, 16, 16)
+    init = torch.zeros(2, 3, 16, 16)
+
+    def run(**kw):
+        g = torch.Generator().manual_seed(3)
+        return model.ddim_sample(cond, steps=3, generator=g, **kw)
+
+    out = run(init=init, strength=0.5)
+    assert out.shape == (2, 3, 16, 16) and out.min() >= -1 and out.max() <= 1
+    assert torch.equal(out, run(init=init, strength=0.5))  # deterministic
+    assert not torch.equal(out, run())  # differs from pure sampling
+    with pytest.raises(ValueError, match="strength"):
+        run(init=init, strength=0.0)
+    with pytest.raises(ValueError, match="init must have shape"):
+        run(init=torch.zeros(2, 3, 8, 8), strength=0.5)
+
+
+def test_guided_tiled_inference_runs_and_keeps_default_behaviour():
+    model = tiny("A").eval()
+    rng = np.random.default_rng(1)
+    image = rng.integers(0, 50, size=(30, 40, 3), dtype=np.uint8)
+    pure = enhance_image(model, image, steps=3, tile=16, overlap=4, seed=2)
+    pure_again = enhance_image(model, image, steps=3, tile=16, overlap=4, seed=2, guide_strength=None)
+    assert np.array_equal(pure, pure_again)
+    guided = enhance_image(model, image, steps=3, tile=16, overlap=4, seed=2, guide_strength=0.6)
+    assert guided.shape == image.shape and guided.dtype == np.uint8
+    assert not np.array_equal(guided, pure)
+    with pytest.raises(ValueError, match="strength"):
+        enhance_image(model, image, steps=3, tile=16, overlap=4, guide_strength=1.5)
