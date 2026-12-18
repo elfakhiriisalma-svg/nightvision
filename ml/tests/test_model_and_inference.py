@@ -178,3 +178,56 @@ def test_guided_tiled_inference_runs_and_keeps_default_behaviour():
     assert not np.array_equal(guided, pure)
     with pytest.raises(ValueError, match="strength"):
         enhance_image(model, image, steps=3, tile=16, overlap=4, guide_strength=1.5)
+
+
+# ------------------------------------------------------ v-prediction and residual (gamma) modelling
+def test_config_prediction_and_residual_fields():
+    cfg = ModelConfig(variant="B", prediction="v", residual=True)
+    assert ModelConfig.from_json(cfg.to_json()) == cfg
+    assert cfg.condition_channels == 7 and ModelConfig(variant="A", residual=True).condition_channels == 6
+    # Old checkpoints (config without the new keys) must still load with the original behaviour.
+    legacy = ModelConfig.from_json('{"variant": "B", "base_channels": 16}')
+    assert legacy.prediction == "eps" and legacy.residual is False
+    with pytest.raises(ValueError, match="prediction"):
+        ModelConfig(prediction="x0")
+
+
+@pytest.mark.parametrize("variant", ["A", "C"])
+@pytest.mark.parametrize("prediction", ["eps", "v"])
+def test_residual_training_loss_and_decode(variant, prediction):
+    model = tiny(variant, prediction=prediction, residual=True, edge_weight=0.1 if variant == "C" else 0.0)
+    dark, target, illum = batch()
+    base = torch.rand_like(target) * 2 - 1
+    cond = model.build_condition(dark, illum if variant != "A" else None, base)
+    assert cond.shape[1] == model.config.condition_channels
+    losses = model.training_loss(target, cond, base=base)
+    losses["loss"].backward()
+    assert torch.isfinite(losses["loss"])
+    with pytest.raises(ValueError, match="base"):
+        model.training_loss(target, cond)
+    with pytest.raises(ValueError, match="base"):
+        model.build_condition(dark, illum if variant != "A" else None)
+    # decode: base + 2*residual, clamped; a zero residual returns the base image unchanged.
+    assert torch.allclose(model.decode(torch.zeros_like(base), base), base)
+    assert model.decode(torch.ones_like(base), base).max() <= 1.0
+
+
+def test_v_prediction_x0_roundtrip():
+    """With the exact v, predict_x0 must recover x0 (checks the v-parameterisation algebra)."""
+    model = tiny("A", prediction="v")
+    x0 = torch.rand(2, 3, 8, 8) * 2 - 1
+    noise = torch.randn_like(x0)
+    t = torch.tensor([3, 40])
+    a = model._gather(model.alphas_cumprod, t)
+    x_t = a.sqrt() * x0 + (1 - a).sqrt() * noise
+    v = a.sqrt() * noise - (1 - a).sqrt() * x0
+    assert torch.allclose(model.predict_x0(x_t, t, v), x0, atol=1e-4)
+
+
+@pytest.mark.parametrize("guide", [None, 0.6])
+def test_residual_tiled_inference_runs(guide):
+    model = tiny("B", prediction="v", residual=True).eval()
+    image = np.random.default_rng(3).integers(0, 40, size=(30, 40, 3), dtype=np.uint8)
+    out = enhance_image(model, image, steps=3, tile=16, overlap=4, seed=1, guide_strength=guide)
+    assert out.shape == image.shape and out.dtype == np.uint8
+    assert np.array_equal(out, enhance_image(model, image, steps=3, tile=16, overlap=4, seed=1, guide_strength=guide))

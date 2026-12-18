@@ -92,3 +92,28 @@ def test_evaluate_rejects_wrong_variant_checkpoint(lol_like_dataset, tmp_path):
     train.export_weights(ConditionalDDPM(ModelConfig(variant="A", base_channels=16, channel_mults=[1, 2], attn_levels=[1], timesteps=10)), path, 0)
     with pytest.raises(ValueError, match="expected B"):
         evaluate.build_methods({"B": path}, steps=2, device="cpu")
+
+
+def test_train_and_evaluate_v_prediction_residual_model(lol_like_dataset, tmp_path):
+    splits = tmp_path / "splits.json"
+    prepare_splits.main([
+        "--data-root", str(lol_like_dataset), "--train-low", "Train/Low", "--train-normal", "Train/Normal",
+        "--test-low", "Test/Low", "--test-normal", "Test/Normal", "--val-fraction", "0.25", "--out", str(splits),
+    ])
+    out = tmp_path / "run_b_v2"
+    train.main([
+        "--variant", "B", "--prediction", "v", "--residual", "--data-root", str(lol_like_dataset),
+        "--splits", str(splits), "--out", str(out), "--patch-size", "32", "--batch-size", "4",
+        "--base-channels", "16", "--timesteps", "20", "--val-every", "2", "--log-every", "2",
+        "--workers", "0", "--max-steps", "4",
+    ])
+    payload = torch.load(out / "weights.pt", weights_only=True)
+    assert '"residual": true' in payload["config_json"] and '"prediction": "v"' in payload["config_json"]
+    report = tmp_path / "bench.json"
+    evaluate.main([
+        "--data-root", str(lol_like_dataset), "--splits", str(splits), "--ckpt", f"B_v2={out / 'weights.pt'}",
+        "--steps", "2", "--max-images", "2", "--guide-strength", "0.8", "--out", str(report),
+    ])
+    entries = json.loads(report.read_text())["entries"]
+    assert [e["method"] for e in entries] == ["input", "gamma", "clahe", "diffusion_b_v2", "diffusion_b_v2_guided"]
+    assert "v-pred, residual" in entries[3]["label"]

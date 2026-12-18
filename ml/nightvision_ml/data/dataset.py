@@ -14,6 +14,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from nightvision_ml.classical import gamma_correction
 from nightvision_ml.data.splits import Pair
 from nightvision_ml.illumination import DEFAULT_SIGMA, estimate_illumination
 
@@ -54,6 +55,7 @@ class PairedPatchDataset(Dataset):
         patch_size: int = 128,
         train: bool = True,
         illumination_sigma: float = DEFAULT_SIGMA,
+        with_base: bool = False,
     ) -> None:
         if not pairs:
             raise ValueError("pairs must not be empty")
@@ -64,6 +66,7 @@ class PairedPatchDataset(Dataset):
         self.patch_size = patch_size
         self.train = train
         self.sigma = illumination_sigma
+        self.with_base = with_base  # also return the automatic-gamma image (for residual models)
 
     def __len__(self) -> int:
         return len(self.pairs)
@@ -76,7 +79,10 @@ class PairedPatchDataset(Dataset):
             raise ValueError(f"pair {pair.pair_id}: shape mismatch {dark.shape} vs {target.shape}")
 
         illum = estimate_illumination(dark, self.sigma)
+        base = gamma_correction(dark)[0] if self.with_base else None  # global gamma, like at inference
         dark = _pad_to_min(dark, self.patch_size)
+        if base is not None:
+            base = _pad_to_min(base, self.patch_size)
         target = _pad_to_min(target, self.patch_size)
         illum = _pad_to_min(illum, self.patch_size)
 
@@ -89,12 +95,19 @@ class PairedPatchDataset(Dataset):
             top, left = (h - p) // 2, (w - p) // 2
         window = (slice(top, top + p), slice(left, left + p))
         dark, target, illum = dark[window], target[window], illum[window]
+        if base is not None:
+            base = base[window]
 
         if self.train and np.random.rand() < 0.5:
             dark, target, illum = dark[:, ::-1], target[:, ::-1], illum[:, ::-1]
+            if base is not None:
+                base = base[:, ::-1]
 
-        return {
+        item = {
             "dark": to_tensor(np.ascontiguousarray(dark)),
             "target": to_tensor(np.ascontiguousarray(target)),
             "illum": illumination_to_tensor(np.ascontiguousarray(illum)),
         }
+        if base is not None:
+            item["base"] = to_tensor(np.ascontiguousarray(base))
+        return item

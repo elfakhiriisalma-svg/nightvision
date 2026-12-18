@@ -100,3 +100,14 @@ def test_dataset_pads_small_images_and_validation_is_deterministic(lol_like_data
 def test_dataset_rejects_bad_arguments(lol_like_dataset):
     with pytest.raises(ValueError):
         PairedPatchDataset(lol_like_dataset, [], 32)
+
+
+def test_dataset_returns_aligned_gamma_base_when_requested(lol_like_dataset):
+    train, _ = make(lol_like_dataset)
+    assert "base" not in PairedPatchDataset(lol_like_dataset, train, patch_size=32, train=False)[0]
+    ds = PairedPatchDataset(lol_like_dataset, train, patch_size=32, train=False, with_base=True)
+    item = ds[0]
+    assert item["base"].shape == (3, 32, 32) and item["base"].min() >= -1.0 and item["base"].max() <= 1.0
+    assert item["base"].mean() > item["dark"].mean()  # gamma brightens the dark image
+    small = PairedPatchDataset(lol_like_dataset, train, patch_size=128, train=False, with_base=True)[0]
+    assert small["base"].shape == (3, 128, 128)  # padded like the other tensors

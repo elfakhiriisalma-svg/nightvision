@@ -40,6 +40,10 @@ class ModelConfig:
     beta_schedule: str = "cosine"
     illumination_sigma: float = 5.0
     edge_weight: float = 0.0  # only used by variant C during training
+    # What the network predicts: "eps" (noise, original) or "v" (velocity; well-posed at the noisiest steps).
+    prediction: str = "eps"
+    # If True the diffusion models the residual (target - gamma(dark)) / 2 and the gamma image is a condition.
+    residual: bool = False
 
     def __post_init__(self) -> None:
         if self.variant not in VARIANTS:
@@ -50,6 +54,8 @@ class ModelConfig:
             raise ValueError("beta_schedule must be 'cosine' or 'linear'")
         if self.edge_weight < 0:
             raise ValueError("edge_weight must be >= 0")
+        if self.prediction not in ("eps", "v"):
+            raise ValueError("prediction must be 'eps' or 'v'")
 
     @property
     def uses_illumination(self) -> bool:
@@ -57,7 +63,7 @@ class ModelConfig:
 
     @property
     def condition_channels(self) -> int:
-        return 4 if self.uses_illumination else 3
+        return (4 if self.uses_illumination else 3) + (3 if self.residual else 0)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -119,20 +125,43 @@ class ConditionalDDPM(nn.Module):
     def downsample_factor(self) -> int:
         return self.unet.downsample_factor
 
-    def build_condition(self, dark: torch.Tensor, illum: torch.Tensor | None) -> torch.Tensor:
-        """Concatenate the dark image (and the illumination map for variants B/C)."""
-        if not self.config.uses_illumination:
-            return dark
-        if illum is None:
-            raise ValueError(f"variant {self.config.variant} requires an illumination map")
-        return torch.cat([dark, illum], dim=1)
+    def build_condition(
+        self, dark: torch.Tensor, illum: torch.Tensor | None, base: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Concatenate the dark image, the illumination map (variants B/C) and the gamma image (residual models)."""
+        parts = [dark]
+        if self.config.uses_illumination:
+            if illum is None:
+                raise ValueError(f"variant {self.config.variant} requires an illumination map")
+            parts.append(illum)
+        if self.config.residual:
+            if base is None:
+                raise ValueError("a residual model requires the gamma-corrected base image")
+            parts.append(base)
+        return torch.cat(parts, dim=1)
+
+    # Residual modelling: the network sees/produces (target - base) / 2, which lies in [-1, 1].
+    @staticmethod
+    def to_residual(target: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
+        return ((target - base) / 2.0).clamp(-1.0, 1.0)
+
+    def decode(self, sample: torch.Tensor, base: torch.Tensor | None) -> torch.Tensor:
+        """Turn a sampled tensor into an image in [-1, 1] (adds the base back for residual models)."""
+        if not self.config.residual:
+            return sample
+        if base is None:
+            raise ValueError("a residual model requires the gamma-corrected base image")
+        return (base + 2.0 * sample).clamp(-1.0, 1.0)
 
     def _gather(self, values: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
         return values[t].view(-1, 1, 1, 1)
 
-    def predict_x0(self, x_t: torch.Tensor, t: torch.Tensor, eps: torch.Tensor) -> torch.Tensor:
+    def predict_x0(self, x_t: torch.Tensor, t: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
+        """x0 from the network output (``eps`` or ``v`` depending on ``config.prediction``)."""
         a = self._gather(self.alphas_cumprod, t)
-        return (x_t - (1 - a).sqrt() * eps) / a.sqrt()
+        if self.config.prediction == "v":
+            return a.sqrt() * x_t - (1 - a).sqrt() * out
+        return (x_t - (1 - a).sqrt() * out) / a.sqrt()
 
     # ----------------------------------------------------------------- training
     def training_loss(
@@ -141,24 +170,39 @@ class ConditionalDDPM(nn.Module):
         condition: torch.Tensor,
         t: torch.Tensor | None = None,
         noise: torch.Tensor | None = None,
+        base: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
-        """Noise-prediction MSE, plus the edge loss when the config enables it (variant C)."""
+        """Prediction MSE (eps or v), plus the edge loss when the config enables it (variant C).
+
+        ``target`` is the clean image in [-1, 1]; ``base`` (gamma image) is required for residual models.
+        """
         b = target.shape[0]
         if t is None:
             t = torch.randint(0, self.config.timesteps, (b,), device=target.device)
         if noise is None:
             noise = torch.randn_like(target)
+        if self.config.residual:
+            if base is None:
+                raise ValueError("a residual model requires the gamma-corrected base image")
+            x0_target = self.to_residual(target, base)
+        else:
+            x0_target = target
 
         a = self._gather(self.alphas_cumprod, t)
-        x_t = a.sqrt() * target + (1 - a).sqrt() * noise
-        eps = self.unet(torch.cat([x_t, condition], dim=1), t)
-        mse = F.mse_loss(eps.float(), noise.float())
+        x_t = a.sqrt() * x0_target + (1 - a).sqrt() * noise
+        out = self.unet(torch.cat([x_t, condition], dim=1), t)
+        if self.config.prediction == "v":
+            net_target = a.sqrt() * noise - (1 - a).sqrt() * x0_target
+        else:
+            net_target = noise
+        mse = F.mse_loss(out.float(), net_target.float())
 
         total = mse
         edge = torch.zeros((), device=target.device)
         if self.config.variant == "C" and self.config.edge_weight > 0:
-            x0 = self.predict_x0(x_t.float(), t, eps.float()).clamp(-1.0, 1.0)
-            per_sample = (self.edges(x0) - self.edges(target.float())).abs().mean(dim=(1, 2, 3))
+            x0 = self.predict_x0(x_t.float(), t, out.float()).clamp(-1.0, 1.0)
+            image = self.decode(x0, base.float() if base is not None else None)
+            per_sample = (self.edges(image) - self.edges(target.float())).abs().mean(dim=(1, 2, 3))
             # Weight by alpha_bar_t: x0 predicted from very noisy x_t is unreliable.
             weights = self.alphas_cumprod[t]
             edge = (per_sample * weights).mean()
@@ -204,11 +248,11 @@ class ConditionalDDPM(nn.Module):
         timesteps = torch.unique_consecutive(timesteps)
         for i, step in enumerate(timesteps):
             t = step.expand(b)
-            eps = self.unet(torch.cat([x, condition], dim=1), t)
+            out = self.unet(torch.cat([x, condition], dim=1), t)
             a_t = self.alphas_cumprod[step]
             a_prev = self.alphas_cumprod[timesteps[i + 1]] if i + 1 < len(timesteps) else torch.ones_like(a_t)
 
-            x0 = ((x - (1 - a_t).sqrt() * eps) / a_t.sqrt()).clamp(-1.0, 1.0)
+            x0 = self.predict_x0(x, t, out).clamp(-1.0, 1.0)
             eps = (x - a_t.sqrt() * x0) / (1 - a_t).sqrt()  # keep eps consistent with the clipped x0
             sigma = eta * ((1 - a_prev) / (1 - a_t)).sqrt() * (1 - a_t / a_prev).sqrt()
             direction = (1 - a_prev - sigma**2).clamp(min=0).sqrt() * eps

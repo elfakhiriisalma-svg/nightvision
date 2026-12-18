@@ -45,17 +45,20 @@ def build_methods(
         from nightvision_ml.inference import enhance_image, load_checkpoint  # noqa: PLC0415
 
         labels = {"A": "Diffusion A (conditional)", "B": "Diffusion B (+ illumination)", "C": "Diffusion C (+ edge loss)"}
-        for variant, path in sorted(checkpoints.items()):
+        for key, path in sorted(checkpoints.items()):
+            variant = key.split("_")[0]  # keys: "A", "B", "C" or e.g. "B_v2" for a retrained variant
             model = load_checkpoint(path, device)
             if model.config.variant != variant:
                 raise ValueError(f"checkpoint {path} is variant {model.config.variant}, expected {variant}")
-            methods[f"diffusion_{variant.lower()}"] = (
-                labels[variant], "diffusion",
+            tags = [t for t, on in (("v-pred", model.config.prediction == "v"), ("residual", model.config.residual)) if on]
+            label = labels[variant] + (f" [{', '.join(tags)}]" if tags else "")
+            methods[f"diffusion_{key.lower()}"] = (
+                label, "diffusion",
                 lambda img, m=model: enhance_image(m, img, steps=steps),
             )
             if guide_strength is not None:
-                methods[f"diffusion_{variant.lower()}_guided"] = (
-                    f"{labels[variant]}, gamma-guided (s={guide_strength:g})", "diffusion",
+                methods[f"diffusion_{key.lower()}_guided"] = (
+                    f"{label}, gamma-guided (s={guide_strength:g})", "diffusion",
                     lambda img, m=model: enhance_image(m, img, steps=steps, guide_strength=guide_strength),
                 )
     return methods
@@ -115,7 +118,7 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data-root", type=Path, required=True)
     p.add_argument("--splits", type=Path, required=True)
-    p.add_argument("--ckpt", action="append", default=[], metavar="VARIANT=PATH", help="e.g. B=runs/B/weights.pt (repeatable)")
+    p.add_argument("--ckpt", action="append", default=[], metavar="KEY=PATH", help="e.g. B=runs/B/weights.pt, or B_v2=... for a retrained model (repeatable)")
     p.add_argument("--steps", type=int, default=25, help="DDIM steps")
     p.add_argument("--guide-strength", type=float, default=None,
                    help="also evaluate gamma-guided sampling for each checkpoint (value in (0, 1]; choose it on the VALIDATION split)")
@@ -133,10 +136,10 @@ def main(argv: list[str] | None = None) -> None:
 
     checkpoints: dict[str, Path] = {}
     for item in args.ckpt:
-        variant, _, path = item.partition("=")
-        if variant not in ("A", "B", "C") or not path:
-            p.error(f"--ckpt expects VARIANT=PATH with VARIANT in A,B,C (got {item!r})")
-        checkpoints[variant] = Path(path)
+        key, _, path = item.partition("=")
+        if key.split("_")[0] not in ("A", "B", "C") or not path:
+            p.error(f"--ckpt expects KEY=PATH with KEY in A, B, C (optionally with a suffix, e.g. B_v2); got {item!r}")
+        checkpoints[key] = Path(path)
     if bool(args.exdark_images) != bool(args.exdark_annotations):
         p.error("--exdark-images and --exdark-annotations must be given together")
 

@@ -60,11 +60,15 @@ def atomic_save(payload: dict, path: Path) -> None:
     os.replace(tmp, path)
 
 
-def build_condition(model: ConditionalDDPM, batch: dict, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+def build_condition(
+    model: ConditionalDDPM, batch: dict, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+    """Returns (target, condition, base); ``base`` (gamma image) is None unless the model is residual."""
     dark = batch["dark"].to(device, non_blocking=True)
     target = batch["target"].to(device, non_blocking=True)
     illum = batch["illum"].to(device, non_blocking=True) if model.config.uses_illumination else None
-    return target, model.build_condition(dark, illum)
+    base = batch["base"].to(device, non_blocking=True) if model.config.residual else None
+    return target, model.build_condition(dark, illum, base), base
 
 
 @torch.no_grad()
@@ -74,10 +78,10 @@ def validate(ema: ConditionalDDPM, loader: DataLoader, device: torch.device, see
     generator = torch.Generator(device=device).manual_seed(seed)
     total, count = 0.0, 0
     for batch in loader:
-        target, condition = build_condition(ema, batch, device)
+        target, condition, base = build_condition(ema, batch, device)
         t = torch.randint(0, ema.config.timesteps, (target.shape[0],), device=device, generator=generator)
         noise = torch.randn(target.shape, device=device, generator=generator)
-        total += ema.training_loss(target, condition, t=t, noise=noise)["mse"].item() * target.shape[0]
+        total += ema.training_loss(target, condition, t=t, noise=noise, base=base)["mse"].item() * target.shape[0]
         count += target.shape[0]
     return total / max(count, 1)
 
@@ -107,6 +111,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--ema-decay", type=float, default=0.999)
     p.add_argument("--grad-clip", type=float, default=1.0)
     p.add_argument("--edge-weight", type=float, default=0.1, help="variant C only")
+    p.add_argument("--prediction", choices=["eps", "v"], default="eps", help="what the network predicts (v is well-posed at the noisiest steps)")
+    p.add_argument("--residual", action="store_true", help="model (target - gamma(dark)) instead of the target itself")
     p.add_argument("--base-channels", type=int, default=64)
     p.add_argument("--timesteps", type=int, default=1000)
     p.add_argument("--val-every", type=int, default=2000)
@@ -132,10 +138,12 @@ def main(argv: list[str] | None = None) -> None:
         base_channels=args.base_channels,
         timesteps=args.timesteps,
         edge_weight=args.edge_weight if args.variant == "C" else 0.0,
+        prediction=args.prediction,
+        residual=args.residual,
     )
     splits = load_splits(args.splits)  # verifies hashes and absence of overlap
-    train_ds = PairedPatchDataset(args.data_root, pairs_of(splits, "train"), args.patch_size, True, config.illumination_sigma)
-    val_ds = PairedPatchDataset(args.data_root, pairs_of(splits, "val"), args.patch_size, False, config.illumination_sigma)
+    train_ds = PairedPatchDataset(args.data_root, pairs_of(splits, "train"), args.patch_size, True, config.illumination_sigma, config.residual)
+    val_ds = PairedPatchDataset(args.data_root, pairs_of(splits, "val"), args.patch_size, False, config.illumination_sigma, config.residual)
     train_loader = DataLoader(
         train_ds, batch_size=args.batch_size, shuffle=True, num_workers=args.workers,
         drop_last=True, pin_memory=device.type == "cuda", worker_init_fn=_worker_init, persistent_workers=args.workers > 0,
@@ -180,9 +188,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         while step < args.max_steps:
             for batch in train_loader:
-                target, condition = build_condition(model, batch, device)
+                target, condition, base = build_condition(model, batch, device)
                 with torch.autocast(device_type=device.type, enabled=use_amp):
-                    losses = model.training_loss(target, condition)
+                    losses = model.training_loss(target, condition, base=base)
                 optimizer.zero_grad(set_to_none=True)
                 scaler.scale(losses["loss"]).backward()
                 scaler.unscale_(optimizer)

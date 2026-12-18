@@ -86,8 +86,15 @@ def enhance_image(
 
     dark = to_tensor(padded).to(device)
     illum = illumination_to_tensor(estimate_illumination(padded, model.config.illumination_sigma)).to(device)
-    condition_full = model.build_condition(dark[None], illum[None] if model.config.uses_illumination else None)[0]
-    init_full = to_tensor(gamma_correction(padded)[0]).to(device) if guide_strength is not None else None
+    residual = model.config.residual
+    base_full = to_tensor(gamma_correction(padded)[0]).to(device) if (residual or guide_strength is not None) else None
+    condition_full = model.build_condition(
+        dark[None],
+        illum[None] if model.config.uses_illumination else None,
+        base_full[None] if residual else None,
+    )[0]
+    # Guided start: the gamma image, or "no correction" (zero residual) for residual models.
+    init_full = (torch.zeros_like(base_full) if residual else base_full) if guide_strength is not None else None
 
     stride = max(1, tile - overlap)
     positions = [(y, x) for y in _tile_starts(h, tile, stride) for x in _tile_starts(w, tile, stride)]
@@ -106,6 +113,8 @@ def enhance_image(
         out = model.ddim_sample(
             condition, steps=steps, eta=eta, generator=generator, init=init, strength=guide_strength or 1.0
         )
+        if residual:
+            out = model.decode(out, torch.stack([base_full[:, y : y + tile, x : x + tile] for y, x in chunk]))
         out = ((out.cpu().permute(0, 2, 3, 1).numpy() + 1.0) * 127.5).astype(np.float32)
         for (y, x), tile_img in zip(chunk, out):
             accumulator[y : y + tile, x : x + tile] += tile_img * window[..., None]
