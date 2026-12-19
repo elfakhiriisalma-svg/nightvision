@@ -30,6 +30,31 @@ Kaggle gives about 30 GPU hours per week per account (check at the start). Train
   --splits splits.json --out /kaggle/working/runs/B --max-steps 60000 --batch-size 16 --amp --ckpt-minutes 30
 ```
 
+## What was actually run
+
+- Dataset added through *Add Input*; it appears under `/kaggle/input/datasets/<owner>/<name>/` (check with `ls`).
+- The repository must be **public** when the notebook clones it (set it back to private afterwards).
+- Use *Save Version > Save & Run All (Commit)*: it runs in the background and survives closing the tab. Do not also run the same cell in an interactive session (it wastes GPU quota). Sessions die after inactivity and `/kaggle/working` is then lost.
+- Training: `--max-steps 30000 --val-every 2000 --log-every 200 --amp`, variants A, B, C with identical settings.
+
+## Evaluation commands
+
+```bash
+# strength choice: run on the VALIDATION set only
+python -m nightvision_ml.evaluate ... --split val --guide-strength 0.6 --skip-pure --out sweep_06.json
+# final benchmark on the test set
+python -m nightvision_ml.evaluate --data-root ... --splits splits.json \
+  --ckpt A=runs/A/weights.pt --ckpt B=runs/B/weights.pt --ckpt C=runs/C/weights.pt \
+  --guide-strength 0.8 --lpips --out benchmark.json
+# paired bootstrap (guided methods only, per-image scores)
+python -m nightvision_ml.evaluate ... --guide-strength 0.8 --skip-pure --lpips \
+  --per-image-out per_image.json --out benchmark_guided.json
+python -m nightvision_ml.stats per_image.json --out stats.json
+# v-prediction + residual variant (suffix after the variant letter names it)
+python -m nightvision_ml.train --variant B --prediction v --residual --out runs/B_v2 ...
+python -m nightvision_ml.evaluate ... --ckpt B_v2=runs/B_v2/weights.pt
+```
+
 ## Sessions get interrupted
 
 A checkpoint (`last.pt`) is written every 30 minutes and at the end. Download or save the output folder as a Kaggle dataset, then in the next session copy it back and add `--resume`; the script refuses to resume if the model configuration differs.
@@ -53,4 +78,4 @@ Restart the backend (or `docker compose up`): the methods become available and t
 
 ## Things to report honestly
 
-GPU hours actually used, one seed per variant, domain shift LOL to ExDark, and any drop in mAP after enhancement. Add bootstrap 95 % confidence intervals on the main metric before claiming a gain.
+GPU hours actually used, one seed per variant, domain shift LOL to ExDark, and any drop in mAP after enhancement. Bootstrap 95 % confidence intervals (`nightvision_ml.stats`) must exclude zero before a gain is claimed.

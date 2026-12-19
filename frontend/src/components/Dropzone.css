@@ -5,7 +5,7 @@
   padding: var(--space-3);
   border: 2px dashed var(--line-strong);
   border-radius: var(--radius-lg);
-  background: var(--paper);
+  background: rgba(255, 255, 255, 0.02);
   cursor: pointer;
   transition: border-color 120ms, background-color 120ms;
 }
@@ -15,7 +15,7 @@
   background: var(--warn-bg);
 }
 .dropzone:focus-within {
-  outline: 3px solid var(--signal);
+  outline: 2px solid var(--amber);
   outline-offset: 2px;
 }
 .dropzone.is-disabled {

@@ -43,7 +43,7 @@ export function Histogram({ beforeUrl, afterUrl }: Props) {
         <span className="hist__title">Brightness distribution</span>
         <span className="hist__legend">
           <span>
-            <span className="hist__swatch" style={{ background: "#8e9cb8" }} />
+            <span className="hist__swatch" style={{ background: "#7c89a3" }} />
             Before
           </span>
           <span>
@@ -62,8 +62,8 @@ export function Histogram({ beforeUrl, afterUrl }: Props) {
       >
         {data && (
           <>
-            <path d={areaPath(data.before)} fill="#8e9cb8" fillOpacity="0.55" />
-            <path d={areaPath(data.after)} fill="#f0a030" fillOpacity="0.6" />
+            <path d={areaPath(data.before)} fill="#7c89a3" fillOpacity="0.55" />
+            <path d={areaPath(data.after)} fill="#ffb454" fillOpacity="0.65" />
           </>
         )}
       </svg>

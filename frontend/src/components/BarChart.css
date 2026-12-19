@@ -35,7 +35,7 @@
 .bars__track {
   height: 0.9rem;
   border-radius: 2px;
-  background: var(--paper);
+  background: var(--night-raised);
 }
 .bars__fill {
   display: block;
@@ -43,7 +43,7 @@
   border-radius: 2px;
 }
 .bars__fill--reference {
-  background: #9aa7bb;
+  background: #5f6b82;
 }
 .bars__fill--classical {
   background: var(--signal);

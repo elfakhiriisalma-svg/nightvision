@@ -21,7 +21,7 @@
   width: 1.1rem;
   height: 1.1rem;
   margin-top: 0.15rem;
-  accent-color: var(--ink);
+  accent-color: var(--amber);
 }
 .enhance__result {
   min-width: 0;
@@ -57,4 +57,20 @@
 }
 .enhance__uploading p {
   color: var(--ink-soft);
+}
+
+.enhance__empty {
+  display: grid;
+  gap: var(--space-5);
+}
+.enhance__empty-text {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+.enhance__empty-text p {
+  color: var(--ink-soft);
+}
+.enhance__check input {
+  accent-color: var(--amber);
 }

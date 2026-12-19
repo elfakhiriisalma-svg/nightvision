@@ -7,7 +7,9 @@ import { Dropzone } from "../components/Dropzone";
 import { MethodPicker } from "../components/MethodPicker";
 import { ParamFields } from "../components/ParamFields";
 import { ResultView } from "../components/ResultView";
+import { Viewfinder } from "../components/Viewfinder";
 import { defaultValues, validateParams, type ParamValues } from "../lib/params";
+import "../components/Viewfinder.css";
 import "./EnhancePage.css";
 
 export function EnhancePage() {
@@ -51,7 +53,7 @@ export function EnhancePage() {
     <div className="nv-page">
       <header className="nv-page__header">
         <h1>Enhance a low-light image</h1>
-        <p>Brighten a dark photo, then check whether an object detector finds more in it.</p>
+        <p>Bring back what the dark was hiding, then check whether an object detector finds more in it.</p>
       </header>
 
       <div className="enhance">
@@ -103,9 +105,12 @@ export function EnhancePage() {
             <ResultView job={job.data} />
           ) : (
             !job.isError && (
-              <div className="nv-panel nv-empty">
-                <h2>Your result appears here</h2>
-                <p>Pick an image and a method. You get a before and after slider, brightness statistics and, if you ask for it, detected objects.</p>
+              <div className="enhance__empty">
+                <Viewfinder />
+                <div className="enhance__empty-text">
+                  <h2>Your result appears here</h2>
+                  <p>Pick an image and a method. You get a before and after slider, brightness statistics and, if you ask for it, detected objects.</p>
+                </div>
               </div>
             )
           )}

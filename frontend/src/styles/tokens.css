@@ -1,26 +1,33 @@
 :root {
-  /* Palette: cool paper UI so dark photos stand out; a night-blue stage; amber used only for action */
-  --paper: #eef1f5;
-  --surface: #ffffff;
-  --ink: #101b2d;
-  --ink-soft: #4a5870;
-  --ink-faint: #7a879b;
-  --line: #d3dae4;
-  --line-strong: #b5c0d0;
-  --night: #0c1424;
-  --night-raised: #16213a;
-  --night-line: #26334f;
-  --night-text: #dbe3f2;
-  --night-text-soft: #8e9cb8;
-  --amber: #f0a030;
-  --amber-strong: #d98a14;
-  --signal: #2f5fd0;
-  --danger: #b83a28;
-  --danger-bg: #fbeae6;
-  --success: #17724b;
-  --success-bg: #e4f4ec;
-  --warn-bg: #fff4de;
-  --warn: #8a5a00;
+  /* "Darkroom" palette: the interface itself is night, so dark photographs sit in their natural surroundings.
+     Amber is the sodium street lamp (action, the enhanced result); moon blue marks classical methods. */
+  --paper: #06080d;
+  --surface: #0e1320;
+  --surface-2: #131a2a;
+  --ink: #e9edf5;
+  --ink-soft: #a3aec4;
+  --ink-faint: #727d93;
+  --line: #1d2535;
+  --line-strong: #2c3750;
+  --night: #03050a;
+  --night-raised: #141b2b;
+  --night-line: #222c42;
+  --night-text: #e9edf5;
+  --night-text-soft: #8d99b0;
+  --amber: #ffb454;
+  --amber-strong: #ff9d2e;
+  --amber-ink: #1b1204;
+  --amber-glow: rgba(255, 180, 84, 0.22);
+  --signal: #8fb4ff;
+  --danger: #ff8f7a;
+  --danger-bg: rgba(255, 122, 102, 0.1);
+  --danger-line: rgba(255, 122, 102, 0.35);
+  --success: #62d6a2;
+  --success-bg: rgba(98, 214, 162, 0.1);
+  --success-line: rgba(98, 214, 162, 0.35);
+  --warn-bg: rgba(255, 180, 84, 0.09);
+  --warn: #ffc77a;
+  --warn-line: rgba(255, 180, 84, 0.35);
 
   --font: "Schibsted Grotesk Variable", "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
 
@@ -41,6 +48,7 @@
 
   --radius-sm: 4px;
   --radius-md: 8px;
-  --radius-lg: 14px;
-  --sidebar: 15rem;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --topbar: 4rem;
 }

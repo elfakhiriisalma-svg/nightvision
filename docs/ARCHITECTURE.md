@@ -30,6 +30,16 @@ Browser polls GET /jobs/{id} every second until status is done or failed.
 | Native range input for the slider | keyboard, touch and screen-reader support without custom code | styling limited to an overlay |
 | Histogram in the browser | no server cost, immediate | needs same-origin images (nginx/Vite proxy) |
 
+## ML decisions
+
+| Decision | Why | Trade-off |
+|---|---|---|
+| Gamma-guided DDIM sampling (default) | pure eps-prediction sampling gave per-tile colour blotches; starting from a noised gamma image fixes it without retraining | output inherits gamma's brightness/colour; not a from-scratch generation |
+| Strength chosen on validation | the test set stays untouched | only 12 validation images used |
+| v-prediction and residual option implemented | removes the instability at the first sampling steps | retraining needed; its result is reported separately |
+| Optional gray-world white balance (off by default) | cheap colour correction on request | not learned; can over-correct |
+| Paired bootstrap on per-image scores | tells whether A/B/C differences are real | 100 test images only |
+
 ## Extending
 
 - New method: subclass `Enhancer` (`backend/app/services/enhancers/base.py`), add it in `registry.py`.

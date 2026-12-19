@@ -1,22 +1,23 @@
 # Data card
 
-The brief requires a data card. Complete the bracketed fields with what you actually use and measure.
+Fields in [AUTHOR: ...] must be completed by the project author.
 
 ## Datasets used
 
 | Dataset | Role | Partition | Licence/access |
 |---|---|---|---|
-| LOL-v2 (real-captured subset), optionally LOL-v1 | training (patches), validation, reference-based test | official Train split, with a validation set carved out of it (`splits.json`, seed 42, 10 %); official Test split reserved for evaluation | [check the licence of your copy] |
-| ExDark | detection evaluation only, never training | stratified subset (default 1000 images, 12 classes, seed 42) | [check the licence of your copy] |
+| LOL-v2 (Real_captured subset) | training (patches), validation, reference-based test | 620 train / 69 validation (carved from the official Train split, `splits.json`, seed 42) / 100 test (official Test split) | [AUTHOR: check the licence of the copy you used on Kaggle and cite the source] |
+| ExDark | planned for detection evaluation only, never training. **Not used in the reported results.** | not applicable (not run) | [AUTHOR: check the licence if you use it] |
 | COCO (pretrained detector weights) | frozen evaluator | not applicable | torchvision weights |
 
-LOL-v1 has only 15 test pairs, too few to conclude; use LOL-v2 or declare the combination.
+Only LOL-v2 Real_captured is used. LOL-v1 is not used.
 
 ## Partitions and leakage controls
 
 - `splits.json` is written once by `prepare_splits`, contains SHA-256 hashes per partition and is verified on every load (hash mismatch or any file shared between partitions raises an error).
 - The validation set is used for checkpoint selection only. The official test set is never used to train, tune hyperparameters or choose thresholds.
-- Not controllable from file names: several captures of the same scene in different partitions. [State whether you checked.]
+- Not controllable from file names: several captures of the same scene in different partitions. **This was not checked.** Scores on the test set could be slightly optimistic if the same scene appears in train and test.
+- The guided-sampling strength (0.8) was chosen on 12 **validation** images only.
 
 ## Generated and restored data
 
@@ -27,9 +28,10 @@ The application produces enhanced images (PNG) for uploaded photos. They are sto
 - LOL scenes are indoor; ExDark scenes are varied and outdoor: expect a domain shift.
 - Reference images of paired datasets are produced with exposure settings, not a physical ground truth.
 - Enhancement can amplify noise, shift colours and create false detections. A lower mAP after enhancement is a possible result.
-- Single training seed per variant. [Report it, and the GPU time used, in the article.]
+- Single training seed per variant, 30 000 steps each on a Kaggle Tesla T4 (GPU time to be reported by the author from the Kaggle history).
+- Only 620 training pairs, all indoor: the model has not seen real outdoor night scenes.
 - Do not redistribute source images if their licence forbids it.
 
 ## Results
 
-Written to `results/benchmark.json` by `nightvision_ml.evaluate`; none exist until the models are trained. [Add the table and bootstrap confidence intervals to the article.]
+See the results table in the README (`results/benchmark.json`, 100 test pairs, one seed). No ExDark / detection results exist.

@@ -14,7 +14,7 @@ The repository has three parts:
 
 ## What it does
 
-- **Enhance**: upload a dark image, choose a method (gamma, CLAHE, diffusion A/B/C), get a before/after slider with a brightness histogram.
+- **Enhance**: upload a dark image, choose a method (gamma, CLAHE, diffusion A/B/C), get a before/after slider with a brightness histogram. Diffusion methods expose `steps`, `seed`, `guide_strength` (default 0.8) and an optional `white_balance` (default 0 = off).
 - **Detection before/after**: a frozen COCO detector (Faster R-CNN) runs on the original and the enhanced image; boxes are drawn on each side of the slider.
 - **Benchmarks**: PSNR, SSIM, LPIPS, mAP, recall and inference time for every method, read from the report written by the evaluation script. Without a report the page says so; it never shows made-up numbers.
 - **History**: every job is stored (SQLite), filterable, paginated, deletable.
@@ -32,6 +32,14 @@ All three variants share one U-Net denoiser and a cosine noise schedule (1000 st
 The illumination map is training-free: max over RGB channels, Gaussian-smoothed (`ml/nightvision_ml/illumination.py`). Retinex is a guide, not an independent generator. Classical references: gamma (automatic) and CLAHE.
 
 The edge loss compares Sobel gradient magnitudes of the predicted and the true clean image, weighted by the cumulative alpha of the timestep, because the clean image predicted from a very noisy input is unreliable.
+
+## Sampling: why the default is "gamma-guided"
+
+With these weights, **pure** sampling (start from random noise, 25 DDIM steps) gives images with per-tile colour blotches (PSNR about 10 dB, worse than the dark input in LPIPS). Cause: the model predicts the noise; near the first sampling step the clean-image estimate divides by a tiny number (about 4e-5), so a tiny error in the prediction becomes a random colour per tile.
+
+The default sampler therefore starts from the **gamma-corrected photo, noised to step `round(0.8 * 999)`** (SDEdit-style), and lets the model denoise from there. The strength 0.8 was chosen on the **validation** set (12 images), never on the test set. Consequence to keep in mind: the result partly **inherits gamma's brightness and colour**; it is "gamma-guided diffusion", not a from-scratch generation.
+
+A second fix, **v-prediction** (`--prediction v`, optionally `--residual`), is implemented and tested, and a variant `B_v2` was trained with it; see the results section for its status.
 
 ## Quick start
 
@@ -63,7 +71,8 @@ python -m nightvision_ml.prepare_splits --data-root data/LOL-v2/Real_captured \
 python -m nightvision_ml.train --variant B --data-root data/LOL-v2/Real_captured --splits splits.json --out runs/B --amp
 python -m nightvision_ml.evaluate --data-root data/LOL-v2/Real_captured --splits splits.json \
   --ckpt A=runs/A/weights.pt --ckpt B=runs/B/weights.pt --ckpt C=runs/C/weights.pt \
-  --exdark-images data/exdark/images --exdark-annotations data/exdark/annotations --lpips --out results/benchmark.json
+  --guide-strength 0.8 --lpips --out results/benchmark.json
+# add --exdark-images ... --exdark-annotations ... for the detection part (not run for the reported results)
 ```
 
 ### 4. Docker
@@ -104,33 +113,105 @@ Interactive documentation at `/docs`. Main routes under `/api/v1`:
 | GET | `/metrics/benchmark` | benchmark report or `{available: false}` |
 | GET | `/metrics/summary` | usage statistics |
 
+## Results (LOL-v2 Real_captured, 100 held-out test pairs)
+
+DDIM 25 steps, one training seed per variant, 30 000 steps each, GPU Tesla T4. `guided` = gamma-guided sampling (strength 0.8, chosen on validation). Higher is better for PSNR and SSIM, lower for LPIPS. Source: `results/benchmark.json`.
+
+| Method | PSNR (dB) | SSIM | LPIPS | ms / image |
+|---|---|---|---|---|
+| Input (dark) | 9.72 | 0.196 | 0.519 | - |
+| Gamma (auto) | 18.93 | 0.643 | 0.414 | 4 |
+| CLAHE | 12.30 | 0.477 | 0.420 | 4 |
+| Diffusion A, pure | 10.36 | 0.567 | 0.578 | 11 424 |
+| Diffusion B, pure | 10.25 | 0.562 | 0.582 | 11 470 |
+| Diffusion C, pure | 10.33 | 0.578 | 0.552 | 11 466 |
+| Diffusion A, guided | 20.75 | 0.846 | 0.162 | 11 459 |
+| Diffusion B, guided | 20.73 | 0.847 | 0.166 | 11 476 |
+| **Diffusion C, guided** | **20.84** | **0.851** | **0.155** | 11 469 |
+
+What can and cannot be concluded:
+
+- **Pure sampling fails** with the current weights (see above). That is reported, not hidden.
+- **Guided diffusion beats gamma** on all three metrics (about +1.8 dB PSNR, +0.2 SSIM, LPIPS 0.16 against 0.41). Part of that comes from starting at gamma's image.
+- **A, B and C are very close.** The bootstrap below shows tiny but consistent differences on this test set (about 0.1 dB); see the caveats on what that does and does not prove.
+- Inference is slow (about 11.5 s per image on a T4); gamma takes milliseconds.
+
+### Paired bootstrap (100 test images, 10 000 resamples, 95 % intervals)
+
+Full output: `results/bootstrap_guided.md`. Differences are computed per image, on the same images.
+
+| Comparison | PSNR (dB) | SSIM | LPIPS |
+|---|---|---|---|
+| gamma → guided A | +1.83 [+1.54, +2.13] | +0.203 [+0.180, +0.225] | -0.252 [-0.286, -0.219] |
+| gamma → guided B | +1.80 [+1.52, +2.11] | +0.204 [+0.181, +0.228] | -0.248 [-0.283, -0.215] |
+| gamma → guided C | +1.91 [+1.61, +2.23] | +0.208 [+0.185, +0.232] | -0.260 [-0.294, -0.226] |
+| A → C | +0.086 [+0.069, +0.104] | +0.006 [+0.004, +0.007] | -0.007 [-0.009, -0.006] |
+| B → C | +0.108 [+0.090, +0.127] | +0.004 [+0.003, +0.005] | -0.011 [-0.013, -0.009] |
+| B → A | +0.022 [+0.012, +0.033] | +0.002 [0.000, +0.003] (includes 0) | -0.004 [-0.006, -0.002] |
+
+(Signs are written as "improvement from the first to the second"; for LPIPS a negative number is an improvement. All intervals except the SSIM of B → A exclude zero.)
+
+How to read it:
+
+- **Guided diffusion beats gamma, clearly.** All three metrics, all three variants, intervals far from zero. Part of this comes from starting at gamma's image.
+- **C > A > B on this test set, by very small margins.** The ordering is statistically detectable across the 100 images (C better than A by 0.09 dB, 0.006 SSIM, 0.007 LPIPS). These gaps are far below what the eye can see.
+- **The illumination map (B) did not help**: B is slightly behind A. The edge loss (C) gives the best numbers.
+- **Caveat that limits the claim:** the intervals only measure variation between images. Each variant was trained **once**, so they say nothing about variation between training runs. A difference of 0.09 dB can be within seed noise. We therefore report an ordering, not a proven benefit of the edge loss.
+
+
+
+### Not measured
+
+- **Object detection on ExDark (mAP, recall) was not run.** The code exists (`ml/nightvision_ml/exdark.py`, `detection.py`) and is unit-tested on synthetic data, but it was never run on the real dataset, so no detection result is claimed.
+- Quality on real night photographs has only been looked at on two photos, by eye, not measured.
+
 ## Tests and what was verified
 
 ```bash
 make test        # ml (pytest) + backend (pytest) + frontend (vitest)
 ```
 
-Verified in the development environment (CPU, no GPU):
+Verified automatically: **56 ML tests, 35 backend tests, 22 frontend tests** pass.
 
-- ML package: unit and integration tests, including a real tiny training run, checkpoint resume, config-mismatch refusal, tiled inference determinism and the full benchmark script on synthetic images.
-- Backend: API contract, validation, security cases (bad uploads, size and pixel limits, ids, CORS), failure handling, and the diffusion method end to end with real (untrained, tiny) weights.
+- ML package: splits and leakage checks, model, tiled and guided inference, v-prediction algebra, a real tiny training run, checkpoint resume, the benchmark script on synthetic images, paired bootstrap statistics.
+- Backend: API contract, validation, security cases, failure handling, the diffusion methods end to end (also with the real trained model C on CPU), the real `benchmark.json` is parsed by the benchmark endpoint.
 - Frontend: type-check, production build, unit and component tests.
 
-**Not verified** (you need to check these on your side):
+**Not verified** (be honest about it in the report):
 
-- **No model was trained here.** There is no GPU, no dataset and the weights do not exist yet, so no quality result (PSNR, mAP...) exists. The benchmark page stays empty until you produce `benchmark.json`.
-- The COCO detector (needs a download of pretrained weights), LPIPS, and the ExDark mAP path (`torchmetrics`) were not run against real data. The ExDark annotation parser rests on an assumed file format, documented in `ml/nightvision_ml/exdark.py`: check it against your copy of the dataset.
-- The dataset folder names and the pairing by numeric id (`low00001.png` with `normal00001.png`) must be checked against your copy of LOL-v2.
-- Docker images were written but not built in this environment.
-- The interface was type-checked and tested with a component test runner, but not opened in a real browser here.
+- ExDark: folder layout, annotation format and the mAP path were never run on the real dataset.
+- Docker images were written but never built.
+- The web interface was not opened in a real browser by the assistant; run it once yourself (below).
+- Only model C was run inside the application; A and B use the same code path.
+- Training and evaluation on Kaggle were run by the project author; the numbers above come from the author's logs and `benchmark.json`.
+
+### Run the application locally
+
+```bash
+# terminal 1 (from the repository root)
+pip install -e ml[eval] && pip install -r backend/requirements.txt   # or: make install-ml
+cp /path/to/diffusion_c.pt weights/diffusion_c.pt                    # likewise a and b
+cd backend && uvicorn app.main:create_app --factory --port 8000
+# terminal 2
+cd frontend && npm install && npm run dev                            # http://localhost:5173
+```
+
+On CPU a 256x192 image takes about 25 s at 10 steps.
 
 ## Limitations
 
+- **Pure diffusion sampling does not work with the current weights**; the reported quality relies on gamma guidance. Trained only on LOL-v2 (620 training pairs), one seed per variant.
+- **Colour:** the result inherits gamma's global brightening (target mean luminance 0.45). On night scenes that should stay dark, the sky becomes bright; a dominant ambient colour (e.g. blue-green) is amplified, not corrected. The optional gray-world white balance helps only on some photos, is not learned and was judged by eye on two photos.
+- **Blur:** the model cannot recover detail that the dark photo does not contain (silhouettes against a bright background stay dark and flat).
 - Tiles are denoised independently (128 px, 32 px overlap), so faint seams can appear on large images.
-- One training seed per variant is realistic on free GPUs; report it as a limitation, and do not claim a gain when confidence intervals overlap (the brief asks for bootstrap intervals on the main metric: add them to your evaluation if you claim improvements).
-- LOL (indoor) and ExDark (varied scenes) differ strongly: expect a domain shift, and a possible drop in mAP after enhancement. That is an acceptable, reportable result.
-- Database tables are created at startup; there is no Alembic migration history yet. Add one before changing the schema in production.
+- A/B/C differences are small; see the bootstrap section before claiming any gain.
+- LOL (indoor) and ExDark (varied scenes) differ strongly: expect a domain shift; detection was not evaluated.
+- Database tables are created at startup; there is no Alembic migration history yet.
 - There is no authentication or rate limiting: run it on a trusted network or behind a reverse proxy that provides them.
+
+### Future work
+
+Retrain with v-prediction (`--prediction v --residual`, already implemented) so that pure sampling works; evaluate on ExDark with the frozen detector; learn colour correction instead of gamma; more seeds and training data.
 
 ## Security notes
 
@@ -145,11 +226,13 @@ Uploaded files are decoded, validated, re-encoded as PNG and bounded in size and
 
 ## Declaration of external code and AI assistance
 
-> **To complete before submission.** The brief requires declaring any reused code and any use of a generative-AI tool in this README, and keeping the group's own contribution identifiable (commits, modules).
->
-> - The code in this repository was written with the help of an AI assistant (Claude, by Anthropic). State here which parts, and what your group changed, reviewed and understood.
-> - No code from `lucidrains/denoising-diffusion-pytorch` or RetinexNet was copied: the U-Net and DDPM are written from scratch (the DDPM follows Ho et al. 2020, the cosine schedule Nichol and Dhariwal 2021, DDIM Song et al. 2021).
-> - Add your own contributions per member (the report must list them).
+> **DRAFT: the author must read, correct and sign off this section before submission.**
+
+- The code in this repository was written **with an AI assistant (Claude, by Anthropic)**, which produced the implementation and the tests in step-by-step sessions with the author. The author ran the Kaggle training and evaluation, pushed the commits, observed the results and decided the choices below. [AUTHOR: state precisely what you wrote, changed, reviewed and understood.]
+- No code from `lucidrains/denoising-diffusion-pytorch` or RetinexNet was copied: the U-Net and DDPM are written from scratch (DDPM: Ho et al. 2020; cosine schedule: Nichol and Dhariwal 2021; DDIM: Song et al. 2021; SDEdit-style guided start: Meng et al. 2022; v-prediction: Salimans and Ho 2022).
+- Libraries used: PyTorch, torchvision, torchmetrics, lpips (evaluation only), OpenCV, FastAPI, SQLAlchemy, React, TanStack Query, Vite.
+- Pretrained networks are used for evaluation only (COCO Faster R-CNN, LPIPS-AlexNet).
+- Decisions made by the author with the assistant's advice: keeping 30 000 training steps, strength of the guided sampling, not adding colour correction by default, how to report A/B/C honestly. [AUTHOR: add your own contributions.]
 
 ## Project layout
 

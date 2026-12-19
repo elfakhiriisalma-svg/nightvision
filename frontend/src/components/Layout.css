@@ -1,19 +1,21 @@
 .shell {
-  display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
   min-height: 100vh;
 }
 
+/* The side element is a sticky top bar: brand, tabs, API status. */
 .shell__side {
   position: sticky;
   top: 0;
-  align-self: start;
-  height: 100vh;
+  z-index: 10;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: var(--space-6);
-  padding: var(--space-5);
-  background: var(--night);
+  height: var(--topbar);
+  padding: 0 var(--space-6);
+  background: rgba(6, 8, 13, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
   color: var(--night-text);
 }
 
@@ -24,47 +26,70 @@
   color: var(--night-text);
   font-size: var(--text-lg);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   text-decoration: none;
 }
 .shell__mark {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.7rem;
+  height: 1.7rem;
   color: var(--amber);
+  filter: drop-shadow(0 0 10px var(--amber-glow));
 }
 
+.shell__side nav {
+  height: 100%;
+}
 .shell__nav {
-  display: grid;
+  display: flex;
+  height: 100%;
   gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
+.shell__nav li {
+  display: flex;
+}
 .shell__link {
-  display: block;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-4);
   color: var(--night-text-soft);
+  font-size: var(--text-sm);
   font-weight: 600;
   text-decoration: none;
+  transition: color 120ms;
 }
 .shell__link:hover {
   color: var(--night-text);
-  background: var(--night-raised);
 }
 .shell__link.is-active {
   color: var(--night-text);
-  background: var(--night-raised);
-  box-shadow: inset 3px 0 0 var(--amber);
+}
+.shell__link.is-active::after {
+  content: "";
+  position: absolute;
+  left: var(--space-4);
+  right: var(--space-4);
+  bottom: -1px;
+  height: 2px;
+  background: var(--amber);
+  box-shadow: 0 0 12px var(--amber);
 }
 
 .shell__status {
-  margin-top: auto;
+  margin: 0 0 0 auto;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
   font-size: var(--text-xs);
   color: var(--night-text-soft);
 }
 .shell__status--down {
-  color: #ff9d8c;
+  color: var(--danger);
+  border-color: var(--danger-line);
 }
 .shell__dot {
   display: inline-block;
@@ -72,34 +97,26 @@
   height: 0.5rem;
   margin-right: var(--space-2);
   border-radius: 50%;
-  background: #4cc38a;
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
 }
 
 .shell__main {
   min-width: 0;
+  margin-inline: auto;
   padding: var(--space-6) var(--space-6) var(--space-7);
-  max-width: 82rem;
+  max-width: 84rem;
   width: 100%;
 }
 
 @media (max-width: 52rem) {
-  .shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .shell__side {
-    position: static;
-    height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3) var(--space-5);
-    padding: var(--space-3) var(--space-4);
-  }
-  .shell__nav {
-    grid-auto-flow: column;
+    gap: var(--space-3);
+    padding: 0 var(--space-4);
+    overflow-x: auto;
   }
   .shell__status {
-    margin: 0;
+    display: none;
   }
   .shell__main {
     padding: var(--space-5) var(--space-4) var(--space-6);

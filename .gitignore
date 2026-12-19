@@ -17,10 +17,10 @@ backend/data/
 /data/
 runs/
 
-# Model weights and benchmark output are produced by training (not committed by default)
+# Model weights are not committed (85 MB each); the benchmark report in results/ is committed
 weights/*.pt
-results/benchmark.json
 *.pt
 
 # Datasets (licences forbid redistribution)
 datasets/
+weights/*.zip

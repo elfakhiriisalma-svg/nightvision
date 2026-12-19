@@ -2,9 +2,11 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-4);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--night-line);
   background: var(--night);
   color: var(--night-text);
+  box-shadow: 0 30px 80px -40px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
 }
 
 .stage__toolbar {
@@ -79,12 +81,12 @@
   font-size: 0.7rem;
   font-weight: 650;
   white-space: nowrap;
-  background: #000000cc;
+  background: rgba(0, 0, 0, 0.8);
   color: #fff;
 }
 .stage__box--after .stage__box-label {
   background: var(--amber);
-  color: var(--ink);
+  color: var(--amber-ink);
 }
 
 .stage__tag {
