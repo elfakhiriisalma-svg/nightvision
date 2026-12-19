@@ -117,3 +117,17 @@ def test_train_and_evaluate_v_prediction_residual_model(lol_like_dataset, tmp_pa
     entries = json.loads(report.read_text())["entries"]
     assert [e["method"] for e in entries] == ["input", "gamma", "clahe", "diffusion_b_v2", "diffusion_b_v2_guided"]
     assert "v-pred, residual" in entries[3]["label"]
+    assert all("per_image" not in e for e in entries)  # per-image scores never leak into the report
+
+    # Guided-only run that also writes per-image scores, then the bootstrap on them.
+    per_image = tmp_path / "per_image.json"
+    evaluate.main([
+        "--data-root", str(lol_like_dataset), "--splits", str(splits), "--ckpt", f"B_v2={out / 'weights.pt'}",
+        "--steps", "2", "--max-images", "3", "--guide-strength", "0.8", "--skip-pure", "--per-image-out", str(per_image),
+        "--out", str(tmp_path / "bench2.json"),
+    ])
+    data = json.loads(per_image.read_text())
+    assert list(data["methods"]) == ["input", "gamma", "clahe", "diffusion_b_v2_guided"]
+    assert len(data["pair_ids"]) == 3 and all(len(v["psnr"]) == 3 for v in data["methods"].values())
+    from nightvision_ml import stats
+    assert stats.analyse(data, n_boot=100)["n_images"] == 3

@@ -33,7 +33,7 @@ Enhancer = Callable[[np.ndarray], np.ndarray]
 
 
 def build_methods(
-    checkpoints: dict[str, Path], steps: int, device: str, guide_strength: float | None = None
+    checkpoints: dict[str, Path], steps: int, device: str, guide_strength: float | None = None, skip_pure: bool = False,
 ) -> dict[str, tuple[str, str, Enhancer]]:
     """name -> (label, family, function). The raw input is included as the lower bound."""
     methods: dict[str, tuple[str, str, Enhancer]] = {
@@ -52,10 +52,11 @@ def build_methods(
                 raise ValueError(f"checkpoint {path} is variant {model.config.variant}, expected {variant}")
             tags = [t for t, on in (("v-pred", model.config.prediction == "v"), ("residual", model.config.residual)) if on]
             label = labels[variant] + (f" [{', '.join(tags)}]" if tags else "")
-            methods[f"diffusion_{key.lower()}"] = (
-                label, "diffusion",
-                lambda img, m=model: enhance_image(m, img, steps=steps),
-            )
+            if not skip_pure:
+                methods[f"diffusion_{key.lower()}"] = (
+                    label, "diffusion",
+                    lambda img, m=model: enhance_image(m, img, steps=steps),
+                )
             if guide_strength is not None:
                 methods[f"diffusion_{key.lower()}_guided"] = (
                     f"{label}, gamma-guided (s={guide_strength:g})", "diffusion",
@@ -81,6 +82,7 @@ def evaluate_reference_metrics(
             if lpips_metric:
                 lp.append(lpips_metric(out, ref))
         results[name] = {
+            "per_image": {"psnr": p, "ssim": s, "lpips": lp or None},
             "psnr": float(np.mean(p)), "ssim": float(np.mean(s)),
             "lpips": float(np.mean(lp)) if lp else None,
             "inference_ms": float(np.mean(times)), "n_images": len(pairs),
@@ -122,6 +124,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--steps", type=int, default=25, help="DDIM steps")
     p.add_argument("--guide-strength", type=float, default=None,
                    help="also evaluate gamma-guided sampling for each checkpoint (value in (0, 1]; choose it on the VALIDATION split)")
+    p.add_argument("--skip-pure", action="store_true", help="with --guide-strength: evaluate only the guided variants (faster)")
+    p.add_argument("--per-image-out", type=Path, help="also write the per-image scores (input of nightvision_ml.stats)")
     p.add_argument("--split", choices=["val", "test"], default="test", help="which partition to evaluate (default: test)")
     p.add_argument("--lpips", action="store_true")
     p.add_argument("--max-images", type=int, default=None, help="limit the LOL test images (debug)")
@@ -143,12 +147,20 @@ def main(argv: list[str] | None = None) -> None:
     if bool(args.exdark_images) != bool(args.exdark_annotations):
         p.error("--exdark-images and --exdark-annotations must be given together")
 
-    methods = build_methods(checkpoints, args.steps, args.device, args.guide_strength)
+    if args.skip_pure and args.guide_strength is None:
+        p.error("--skip-pure needs --guide-strength")
+    methods = build_methods(checkpoints, args.steps, args.device, args.guide_strength, args.skip_pure)
     splits = load_splits(args.splits)
     test_pairs = pairs_of(splits, args.split)[: args.max_images]
     reference = evaluate_reference_metrics(methods, test_pairs, args.data_root, args.lpips, args.device)
     detection = evaluate_exdark(methods, args.exdark_images, args.exdark_annotations, args.exdark_total, args.device, args.seed) if args.exdark_images else {}
 
+    per_image = {name: values.pop("per_image") for name, values in reference.items()}
+    if args.per_image_out:
+        args.per_image_out.parent.mkdir(parents=True, exist_ok=True)
+        args.per_image_out.write_text(
+            json.dumps({"split": args.split, "pair_ids": [pair.pair_id for pair in test_pairs], "methods": per_image}), encoding="utf-8"
+        )
     entries = []
     for name, (label, family, _) in methods.items():
         entry = {"method": name, "label": label, "family": family, **reference[name]}
