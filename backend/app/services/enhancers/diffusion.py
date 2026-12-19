@@ -29,6 +29,11 @@ class DiffusionEnhancer(Enhancer):
     params = (
         ParamSpec("steps", "DDIM steps", "int", 25, 1, 100, 1, "More steps are slower and usually sharper."),
         ParamSpec("seed", "Seed", "int", 0, 0, 2**31 - 1, 1, "Same seed + same image = same output."),
+        ParamSpec(
+            "guide_strength", "Gamma guidance", "float", 0.8, 0.1, 1.0, 0.05,
+            "Sampling starts from a noised gamma-corrected copy of the photo. Lower stays closer to gamma; "
+            "1.0 is almost pure diffusion, which shows colour blotches with the current weights.",
+        ),
     )
 
     def __init__(self, variant: str, weights_dir: Path, device: str = "cpu") -> None:
@@ -62,5 +67,11 @@ class DiffusionEnhancer(Enhancer):
 
         with self._lock:
             model = self._get_model()
-            out = enhance_image(model, image_rgb, steps=params["steps"], tile=TILE, overlap=OVERLAP, seed=params["seed"])
-        return EnhanceResult(out, {"ddim_steps": params["steps"], "seed": params["seed"], "device": self._device})
+            out = enhance_image(
+                model, image_rgb, steps=params["steps"], tile=TILE, overlap=OVERLAP, seed=params["seed"],
+                guide_strength=params["guide_strength"],
+            )
+        return EnhanceResult(
+            out,
+            {"ddim_steps": params["steps"], "seed": params["seed"], "guide_strength": params["guide_strength"], "device": self._device},
+        )
