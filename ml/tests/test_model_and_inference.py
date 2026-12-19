@@ -231,3 +231,22 @@ def test_residual_tiled_inference_runs(guide):
     out = enhance_image(model, image, steps=3, tile=16, overlap=4, seed=1, guide_strength=guide)
     assert out.shape == image.shape and out.dtype == np.uint8
     assert np.array_equal(out, enhance_image(model, image, steps=3, tile=16, overlap=4, seed=1, guide_strength=guide))
+
+
+def test_gray_world_balance():
+    import numpy as np
+    import pytest
+    from nightvision_ml.classical import gray_world_balance
+
+    img = np.zeros((8, 8, 3), np.uint8)
+    img[..., 0], img[..., 1], img[..., 2] = 80, 100, 120
+    assert np.array_equal(gray_world_balance(img, 0.0), img)
+    full = gray_world_balance(img, 1.0).reshape(-1, 3).mean(0)
+    assert full.max() - full.min() < 2
+    half = gray_world_balance(img, 0.5).reshape(-1, 3).mean(0)
+    assert full.max() - full.min() < half.max() - half.min() < 40
+    assert gray_world_balance(np.zeros((4, 4, 3), np.uint8), 1.0).sum() == 0
+    with pytest.raises(ValueError):
+        gray_world_balance(img, 1.5)
+    with pytest.raises(ValueError):
+        gray_world_balance(img.astype(np.float32), 0.5)

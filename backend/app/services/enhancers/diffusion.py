@@ -13,6 +13,8 @@ from typing import Any
 
 import numpy as np
 
+from nightvision_ml.classical import gray_world_balance
+
 from app.services.enhancers.base import EnhanceResult, Enhancer, ParamSpec
 
 _VARIANT_TEXT = {
@@ -33,6 +35,11 @@ class DiffusionEnhancer(Enhancer):
             "guide_strength", "Gamma guidance", "float", 0.8, 0.1, 1.0, 0.05,
             "Sampling starts from a noised gamma-corrected copy of the photo. Lower stays closer to gamma; "
             "1.0 is almost pure diffusion, which shows colour blotches with the current weights.",
+        ),
+        ParamSpec(
+            "white_balance", "White balance", "float", 0.0, 0.0, 1.0, 0.05,
+            "Optional gray-world colour correction applied after the model (0 = off). "
+            "Not learned; it can over-correct scenes dominated by one colour.",
         ),
     )
 
@@ -71,7 +78,11 @@ class DiffusionEnhancer(Enhancer):
                 model, image_rgb, steps=params["steps"], tile=TILE, overlap=OVERLAP, seed=params["seed"],
                 guide_strength=params["guide_strength"],
             )
+        out = gray_world_balance(out, params["white_balance"])
         return EnhanceResult(
             out,
-            {"ddim_steps": params["steps"], "seed": params["seed"], "guide_strength": params["guide_strength"], "device": self._device},
+            {
+                "ddim_steps": params["steps"], "seed": params["seed"], "guide_strength": params["guide_strength"],
+                "white_balance": params["white_balance"], "device": self._device,
+            },
         )

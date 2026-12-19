@@ -34,6 +34,7 @@ def test_diffusion_method_available_and_runs(diffusion_client):
     job = post_job(diffusion_client, method="diffusion_b", params={"steps": 2, "seed": 5}).json()
     assert job["status"] == "done", job["error"]
     assert job["method_info"]["guide_strength"] == 0.8  # default: gamma-guided sampling
+    assert job["method_info"]["white_balance"] == 0.0  # off by default
     assert job["method_info"]["ddim_steps"] == 2 and (job["width"], job["height"]) == (64, 48)
     assert diffusion_client.get(job["enhanced_url"]).status_code == 200
 
@@ -41,6 +42,10 @@ def test_diffusion_method_available_and_runs(diffusion_client):
     a = diffusion_client.get(job["enhanced_url"]).content
     b = diffusion_client.get(again["enhanced_url"]).content
     assert a == b  # same seed and image -> identical output
+
+    wb = post_job(diffusion_client, method="diffusion_b", params={"steps": 2, "seed": 5, "white_balance": 0.5}).json()
+    assert wb["status"] == "done", wb["error"]
+    assert wb["method_info"]["white_balance"] == 0.5
 
 
 def test_diffusion_param_validation(diffusion_client):
@@ -53,3 +58,5 @@ def test_diffusion_param_validation(diffusion_client):
 def test_wrong_variant_checkpoint_fails_the_job_cleanly(diffusion_client):
     job = post_job(diffusion_client, method="diffusion_c", params={"steps": 2}).json()
     assert job["status"] == "failed" and "expected C" in job["error"]
+    assert post_job(diffusion_client, method="diffusion_b", params={"steps": 2, "white_balance": 1.5}).status_code == 422
+    assert post_job(diffusion_client, method="diffusion_b", params={"steps": 2, "white_balance": -0.1}).status_code == 422

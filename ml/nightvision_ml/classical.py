@@ -63,3 +63,26 @@ def clahe(
     engine = cv2.createCLAHE(clipLimit=float(clip_limit), tileGridSize=(tile_grid_size, tile_grid_size))
     lab[:, :, 0] = engine.apply(lab[:, :, 0])
     return cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
+
+
+
+def gray_world_balance(image_rgb: np.ndarray, strength: float = 0.5, max_gain: float = 1.5) -> np.ndarray:
+    """Partial gray-world white balance (post-processing, not learned).
+
+    Each channel is scaled towards the common channel mean. ``strength`` in [0, 1]: 0 leaves the
+    image unchanged, 1 equalises the three channel means. Gains are clipped to
+    ``[1/max_gain, max_gain]``. It assumes the scene is gray on average, which is false for scenes
+    dominated by one colour, so it can over-correct (e.g. warm street lamps).
+    """
+    _check_uint8_rgb(image_rgb)
+    if not 0.0 <= strength <= 1.0:
+        raise ValueError("strength must be in [0, 1]")
+    if max_gain < 1.0:
+        raise ValueError("max_gain must be >= 1")
+    if strength == 0.0:
+        return image_rgb.copy()
+    means = image_rgb.reshape(-1, 3).astype(np.float64).mean(axis=0)
+    if np.any(means <= 1e-6):
+        return image_rgb.copy()
+    gains = np.clip((means.mean() / means) ** strength, 1.0 / max_gain, max_gain)
+    return np.clip(image_rgb.astype(np.float64) * gains, 0, 255).round().astype(np.uint8)
