@@ -191,7 +191,7 @@ Verified automatically: **56 ML tests, 35 backend tests, 22 frontend tests** pas
 # terminal 1 (from the repository root)
 pip install -e ml[eval] && pip install -r backend/requirements.txt   # or: make install-ml
 cp /path/to/diffusion_c.pt weights/diffusion_c.pt                    # likewise a and b
-cd backend && uvicorn app.main:create_app --factory --port 8000
+python -m uvicorn app.main:create_app --factory --app-dir backend --port 8000   # run from the repository root
 # terminal 2
 cd frontend && npm install && npm run dev                            # http://localhost:5173
 ```

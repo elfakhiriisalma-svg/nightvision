@@ -19,7 +19,7 @@ test-frontend:
 	cd frontend && npm test
 
 dev-backend:
-	cd backend && uvicorn app.main:create_app --factory --reload --port 8000
+	python -m uvicorn app.main:create_app --factory --app-dir backend --reload --port 8000
 
 dev-frontend:
 	cd frontend && npm run dev
