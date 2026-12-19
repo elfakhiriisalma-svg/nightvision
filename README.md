@@ -92,7 +92,7 @@ All backend settings are environment variables with the `NV_` prefix (see `.env.
 | `NV_WEIGHTS_DIR` | `./weights` | `diffusion_{a,b,c}.pt` |
 | `NV_BENCHMARK_PATH` | `./results/benchmark.json` | report from `nightvision_ml.evaluate` |
 | `NV_MAX_UPLOAD_MB` | `15` | upload limit (nginx limit in `frontend/nginx.conf` must be at least this) |
-| `NV_MAX_SIDE` | `2048` | larger images are downscaled |
+| `NV_MAX_SIDE` | `2048` | larger images are downscaled (use 640 on CPU: faster and fewer coloured blocks) |
 | `NV_JOB_EXECUTION` | `thread` | `inline` runs jobs during the request (used by tests) |
 | `NV_DEVICE` | `cpu` | `cuda` to use a GPU |
 | `NV_CORS_ORIGINS` | `["http://localhost:5173"]` | JSON list of allowed origins |
@@ -202,6 +202,7 @@ On CPU a 256x192 image takes about 25 s at 10 steps.
 
 - **Pure diffusion sampling does not work with the current weights**; the reported quality relies on gamma guidance. Trained only on LOL-v2 (620 training pairs), one seed per variant.
 - **Colour:** the result inherits gamma's global brightening (target mean luminance 0.45). On night scenes that should stay dark, the sky becomes bright; a dominant ambient colour (e.g. blue-green) is amplified, not corrected. The optional gray-world white balance helps only on some photos, is not learned and was judged by eye on two photos.
+- **Compressed or large dark photos:** the guided start keeps the low-frequency colour of the gamma image. JPEG blocks (and chroma blocks) in dark areas are strongly amplified by gamma and the model does not always remove them: on large photos or screenshots of photos, coloured blocks that follow the 128 px tile grid can remain. Reducing the image (`NV_MAX_SIDE`, e.g. 640) removes most of them and also makes CPU inference much faster. Observed on two photos by eye, not measured.
 - **Blur:** the model cannot recover detail that the dark photo does not contain (silhouettes against a bright background stay dark and flat).
 - Tiles are denoised independently (128 px, 32 px overlap), so faint seams can appear on large images.
 - A/B/C differences are small; see the bootstrap section before claiming any gain.
