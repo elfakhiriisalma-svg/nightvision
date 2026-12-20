@@ -43,10 +43,14 @@ class DiffusionEnhancer(Enhancer):
         ),
     )
 
-    def __init__(self, variant: str, weights_dir: Path, device: str = "cpu") -> None:
+    def __init__(self, variant: str, weights_dir: Path, device: str = "cpu", suffix: str = "") -> None:
+        """``suffix`` names an extra checkpoint of the same variant, e.g. ``"_v2"`` -> ``diffusion_b_v2.pt``."""
         self.variant = variant
-        self.id = f"diffusion_{variant.lower()}"
+        self.id = f"diffusion_{variant.lower()}{suffix}"
         self.label, self.description = _VARIANT_TEXT[variant]
+        if suffix:
+            self.label = f"{self.label} ({suffix.strip('_')})"
+            self.description += " Extra checkpoint; training settings (e.g. v-prediction, residual) are read from the file."
         self._weights_path = Path(weights_dir) / f"{self.id}.pt"
         self._device = device
         self._model = None

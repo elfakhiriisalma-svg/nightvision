@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from app.core.config import Settings
 from app.core.errors import MethodUnavailableError, UnknownMethodError
 from app.services.enhancers.base import Enhancer
@@ -30,10 +32,12 @@ class EnhancerRegistry:
 
 
 def build_registry(settings: Settings) -> EnhancerRegistry:
-    return EnhancerRegistry(
-        [
-            GammaEnhancer(),
-            ClaheEnhancer(),
-            *(DiffusionEnhancer(v, settings.weights_dir, settings.device) for v in ("A", "B", "C")),
-        ]
-    )
+    enhancers: list[Enhancer] = [
+        GammaEnhancer(),
+        ClaheEnhancer(),
+        *(DiffusionEnhancer(v, settings.weights_dir, settings.device) for v in ("A", "B", "C")),
+    ]
+    # Optional extra checkpoint (v-prediction retrain): listed only when its file is present.
+    if (Path(settings.weights_dir) / "diffusion_b_v2.pt").is_file():
+        enhancers.append(DiffusionEnhancer("B", settings.weights_dir, settings.device, suffix="_v2"))
+    return EnhancerRegistry(enhancers)

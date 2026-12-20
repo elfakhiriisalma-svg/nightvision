@@ -60,3 +60,19 @@ def test_wrong_variant_checkpoint_fails_the_job_cleanly(diffusion_client):
     assert job["status"] == "failed" and "expected C" in job["error"]
     assert post_job(diffusion_client, method="diffusion_b", params={"steps": 2, "white_balance": 1.5}).status_code == 422
     assert post_job(diffusion_client, method="diffusion_b", params={"steps": 2, "white_balance": -0.1}).status_code == 422
+
+
+def test_extra_v2_checkpoint_listed_only_when_present_and_runs(tmp_path):
+    settings = make_settings(tmp_path)
+    settings.weights_dir.mkdir(parents=True)
+    with TestClient(create_app(settings, detector_factory=FakeDetector)) as c:
+        assert "diffusion_b_v2" not in {m["id"] for m in c.get("/api/v1/methods").json()}
+
+    config = ModelConfig(variant="B", prediction="v", residual=True, **TINY)
+    export_weights(ConditionalDDPM(config).eval(), settings.weights_dir / "diffusion_b_v2.pt", step=0)
+    with TestClient(create_app(settings, detector_factory=FakeDetector)) as c:
+        methods = {m["id"]: m for m in c.get("/api/v1/methods").json()}
+        assert methods["diffusion_b_v2"]["available"] is True and methods["diffusion_b_v2"]["label"].endswith("(v2)")
+        job = post_job(c, method="diffusion_b_v2", params={"steps": 2, "seed": 1}).json()
+        assert job["status"] == "done", job["error"]
+        assert c.get(job["enhanced_url"]).status_code == 200
