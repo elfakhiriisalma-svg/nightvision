@@ -39,7 +39,7 @@ With these weights, **pure** sampling (start from random noise, 25 DDIM steps) g
 
 The default sampler therefore starts from the **gamma-corrected photo, noised to step `round(0.8 * 999)`** (SDEdit-style), and lets the model denoise from there. The strength 0.8 was chosen on the **validation** set (12 images), never on the test set. Consequence to keep in mind: the result partly **inherits gamma's brightness and colour**; it is "gamma-guided diffusion", not a from-scratch generation.
 
-A second fix, **v-prediction** (`--prediction v`, optionally `--residual`), is implemented and tested, and a variant `B_v2` was trained with it; see the results section for its status.
+A second fix, **v-prediction + residual** (`--prediction v --residual`), was used to train the variant `B_v2` (condition = dark image + illumination map, like B). With it, even pure sampling gives usable images (PSNR 18.4 dB instead of about 10 dB); see "Variant B_v2" in the results section.
 
 ## Quick start
 
@@ -128,6 +128,8 @@ DDIM 25 steps, one training seed per variant, 30 000 steps each, GPU Tesla T4. `
 | Diffusion A, guided | 20.75 | 0.846 | 0.162 | 11 459 |
 | Diffusion B, guided | 20.73 | 0.847 | 0.166 | 11 476 |
 | **Diffusion C, guided** | **20.84** | **0.851** | **0.155** | 11 469 |
+| Diffusion B_v2, pure | 18.44 | 0.821 | 0.168 | 12 472 |
+| **Diffusion B_v2, guided** | **21.71** | **0.859** | **0.142** | 12 507 |
 
 What can and cannot be concluded:
 
@@ -160,10 +162,29 @@ How to read it:
 
 
 
+### Variant B_v2 (v-prediction + residual)
+
+`B_v2` has the same network and data as B, trained for 30 000 steps with two changes **at the same time**: the network predicts `v` instead of the noise, and it outputs a residual added to the dark image. Results on the same 100 test images (rows in the table above, also in `results/benchmark_v2.json`):
+
+- **Pure sampling now works**: PSNR 18.44 / SSIM 0.821 / LPIPS 0.168 (against about 10 dB / 0.56 / 0.58 for A, B and C). Dividing by a tiny number near the first step no longer happens with `v`.
+- **Guided (0.8)**: PSNR 21.71 / SSIM 0.859 / LPIPS 0.142, the best row of the table (about +0.9 dB over C guided).
+
+What this does **not** prove:
+
+- Two changes were made at once (v-prediction and residual), so we cannot say which one helps.
+- One training run, no bootstrap and no second seed for B_v2: the +0.9 dB is not backed by an interval.
+- The residual uses the dark image as a starting point, which is close to what gamma does, so "pure" B_v2 is not completely independent of a brightening prior.
+- Looked at by eye on two photos only: on a night parking photo, flat colour patches on the wall and a brown-olive cast remain, even with guidance 0.8 or 1.0; on an illustration of a cat the result looks natural.
+- In the application, the method "Diffusion B (v2)" appears only if `weights/diffusion_b_v2.pt` exists (the weights are not in the repository).
+
 ### Not measured
 
 - **Object detection on ExDark (mAP, recall) was not run.** The code exists (`ml/nightvision_ml/exdark.py`, `detection.py`) and is unit-tested on synthetic data, but it was never run on the real dataset, so no detection result is claimed.
 - Quality on real night photographs has only been looked at on two photos, by eye, not measured.
+
+## Article
+
+A written article (in English, 12 pages) describes the dataset and its preparation, the architecture, the experiments, the metrics, the generated images, the analysis, the advantages, the limitations and the directions for improvement: [docs/article/NightVision_Gen_Article.pdf](docs/article/NightVision_Gen_Article.pdf). Its numbers are those of the Results section above.
 
 ## Tests and what was verified
 
@@ -171,7 +192,7 @@ How to read it:
 make test        # ml (pytest) + backend (pytest) + frontend (vitest)
 ```
 
-Verified automatically: **56 ML tests, 35 backend tests, 22 frontend tests** pass.
+Verified automatically: **56 ML tests, 36 backend tests, 22 frontend tests** pass.
 
 - ML package: splits and leakage checks, model, tiled and guided inference, v-prediction algebra, a real tiny training run, checkpoint resume, the benchmark script on synthetic images, paired bootstrap statistics.
 - Backend: API contract, validation, security cases, failure handling, the diffusion methods end to end (also with the real trained model C on CPU), the real `benchmark.json` is parsed by the benchmark endpoint.
@@ -182,7 +203,7 @@ Verified automatically: **56 ML tests, 35 backend tests, 22 frontend tests** pas
 - ExDark: folder layout, annotation format and the mAP path were never run on the real dataset.
 - Docker images were written but never built.
 - The web interface was not opened in a real browser by the assistant; run it once yourself (below).
-- Only model C was run inside the application; A and B use the same code path.
+- Models C and B_v2 were run inside the application (on CPU, with a 400 px photo); A and B use the same code path as C.
 - Training and evaluation on Kaggle were run by the project author; the numbers above come from the author's logs and `benchmark.json`.
 
 ### Run the application locally
@@ -200,7 +221,7 @@ On CPU a 256x192 image takes about 25 s at 10 steps.
 
 ## Limitations
 
-- **Pure diffusion sampling does not work with the current weights**; the reported quality relies on gamma guidance. Trained only on LOL-v2 (620 training pairs), one seed per variant.
+- **Pure diffusion sampling does not work with the weights of A, B and C**; their reported quality relies on gamma guidance. B_v2 (v-prediction + residual) fixes most of it (pure 18.4 dB) but is a single run, not tested with a bootstrap. Trained only on LOL-v2 (620 training pairs), one seed per variant.
 - **Colour:** the result inherits gamma's global brightening (target mean luminance 0.45). On night scenes that should stay dark, the sky becomes bright; a dominant ambient colour (e.g. blue-green) is amplified, not corrected. The optional gray-world white balance helps only on some photos, is not learned and was judged by eye on two photos.
 - **Compressed or large dark photos:** the guided start keeps the low-frequency colour of the gamma image. JPEG blocks (and chroma blocks) in dark areas are strongly amplified by gamma and the model does not always remove them: on large photos or screenshots of photos, coloured blocks that follow the 128 px tile grid can remain. Reducing the image (`NV_MAX_SIDE`, e.g. 640) removes most of them and also makes CPU inference much faster. Observed on two photos by eye, not measured.
 - **Blur:** the model cannot recover detail that the dark photo does not contain (silhouettes against a bright background stay dark and flat).
@@ -212,7 +233,7 @@ On CPU a 256x192 image takes about 25 s at 10 steps.
 
 ### Future work
 
-Retrain with v-prediction (`--prediction v --residual`, already implemented) so that pure sampling works; evaluate on ExDark with the frozen detector; learn colour correction instead of gamma; more seeds and training data.
+Separate the effect of v-prediction from the effect of the residual (two trainings), repeat B_v2 with several seeds and compute a bootstrap; evaluate on ExDark with the frozen detector; learn colour correction instead of gamma; more seeds and training data.
 
 ## Security notes
 
