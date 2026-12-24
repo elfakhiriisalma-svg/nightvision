@@ -186,6 +186,31 @@ What this does **not** prove:
 
 A written article (in English, 12 pages) describes the dataset and its preparation, the architecture, the experiments, the metrics, the generated images, the analysis, the advantages, the limitations and the directions for improvement: [docs/article/NightVision_Gen_Article.pdf](docs/article/NightVision_Gen_Article.pdf). Its numbers are those of the Results section above.
 
+## Screenshots of the application
+
+Screenshots of the web interface (taken from a test run of this code; they are illustrations, not results to cite).
+
+| | |
+| --- | --- |
+| ![Enhance page](docs/screenshots/01_enhance_page.jpg) | ![Settings of the diffusion methods](docs/screenshots/02_settings.jpg) |
+| *Enhance page: choose a photo and a method.* | *Settings: DDIM steps, seed, gamma guidance, white balance, detection check.* |
+| ![Waiting in the queue](docs/screenshots/04_queue.jpg) | ![History](docs/screenshots/06_history.jpg) |
+| *A job waits in the queue; the page updates by itself.* | *History of the jobs, with filters by method and status.* |
+
+![Result page](docs/screenshots/03_result.jpg)
+
+*Result page: before/after slider, brightness histogram and statistics that need no reference image.*
+
+![Object detection before and after](docs/screenshots/05_object_detection.jpg)
+
+*Optional COCO object detection on the original and the enhanced photo. The detector can be wrong (here it labels an elevator door as a refrigerator).*
+
+![Known limit: coloured blocks](docs/screenshots/07_known_limit_blocks.jpg)
+
+*Known limit: on a large screenshot of a compressed photo, the diffusion model produces coloured blocks that follow the tile grid (see Limitations).*
+
+The benchmark numbers are in the Results section above and on the Benchmarks page of the application.
+
 ## Tests and what was verified
 
 ```bash
